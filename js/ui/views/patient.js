@@ -12,6 +12,7 @@ import { openBackupDialog } from '../components/backup.js';
 import { syncChip } from '../components/account.js';
 import { patientFormDialog } from './patients.js';
 import { renderCalendar } from './calendar.js';
+import { renderDirect } from './direct.js';
 import { renderTreatments, treatmentFormDialog } from './treatment.js';
 import { renderPens } from './pens.js';
 import { renderHealth } from './health.js';
@@ -19,6 +20,7 @@ import { renderHistory } from './history.js';
 
 const TAB_LABELS = {
   calendar: ['nav.calendar', 'calendar'],
+  direct: ['nav.direct', 'clock'],
   treatment: ['nav.treatment', 'pill'],
   pens: ['nav.pens', 'syringe'],
   health: ['nav.health', 'scale'],
@@ -27,6 +29,7 @@ const TAB_LABELS = {
 
 const TAB_RENDER = {
   calendar: renderCalendar,
+  direct: renderDirect,
   treatment: renderTreatments,
   pens: renderPens,
   health: renderHealth,

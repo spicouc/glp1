@@ -13,6 +13,8 @@ export const state = {
   calendar: new Map(), // patientId -> { month, quick: {penId, mode, value} }
   /** Selector global de tractament: patientId -> treatmentId (per defecte l'actiu) */
   selectedTreatment: new Map(),
+  /** Ploma triada a la pestanya Directe: patientId -> penId (per defecte l'activa) */
+  directPen: new Map(),
   loading: true,
   error: null,
 };
@@ -22,6 +24,16 @@ const listeners = new Set();
 export function onChange(fn) {
   listeners.add(fn);
   return () => listeners.delete(fn);
+}
+
+/** Ploma que farà servir la pestanya Directe per registrar (o null = activa). */
+export function directPenOf(patientId) {
+  return state.directPen.get(patientId) || null;
+}
+
+export function setDirectPen(patientId, penId) {
+  if (penId) state.directPen.set(patientId, penId);
+  else state.directPen.delete(patientId);
 }
 
 export function update(reason = 'state') {

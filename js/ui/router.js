@@ -3,7 +3,7 @@
 
 import { state, update } from './state.js';
 
-export const TABS = ['calendar', 'treatment', 'pens', 'health', 'history'];
+export const TABS = ['calendar', 'direct', 'treatment', 'pens', 'health', 'history'];
 
 export function parseHash(hash = window.location.hash) {
   const raw = (hash || '').replace(/^#/, '');

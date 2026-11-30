@@ -81,6 +81,7 @@ npm test               # tests unitaris: model, càlcul, pla, plomes, sync, cat�
                        #   migració v3, estats, fases, inventari, pla sense ploma (114)
 npm run e2e            # proves de navegador: arrenca la PILA AÏLLADA (:8098)
                        #   smoke.mjs   flux complet per la UI
+                       #   direct.mjs  pestanya «Directe» (flux alternatiu de registre)
                        #   pens.mjs    plomes: capacitat en clics, esborrar/restaurar,
                        #               presets de dosi i dosi partida en injeccions
                        #   planner.mjs calendari de planificació per plomes
@@ -101,7 +102,7 @@ intactes. Les suites importen `BASE` d'`e2e/helpers.mjs` (font única: 8098 per
 defecte, o `BASE_URL` si se n'especifica un altre).
 
 Cada suite **torna codi d'error si té problemes** (`process.exit(problems.length)`),
-així que el runner no pot declarar «8 suites verdes» tenint-ne de fallides:
+així que el runner no pot declarar «tot verd» tenint-ne de fallides:
 abans `inventory.mjs` i `planestats.mjs` acabaven sense codi de sortida i els
 seus errors passaven desapercebuts.
 
@@ -793,6 +794,33 @@ migracions `0 → 1 → 2` s'aplica en carregar i en importar, i mai es perden
 dades existents.
 
 ---
+
+## Pestanya «Directe» (flux alternatiu de registre)
+
+Una **segona porta d'entrada** per provar el registre de dosis i plomes sense
+passar pel calendari (`js/ui/views/direct.js`, `#/p/<id>/direct`). Mateix model
+de dades i mateixes garanties: res d'aquí escriu per una altra via — tot passa
+per `createQuickAdmin` (confirma, recalcula saldos, **enllaça la proposta**
+d'aquella data i ofereix **Desfés**) i la fitxa del dia és la mateixa.
+
+| | **Calendari** | **Directe** |
+|---|---|---|
+| Dosi | es tria a la barra (mode + valor) | **ve sola**: l'última dosi registrada, o la pauta si no n'hi ha cap (mateixa font que el resum). Si la data té una proposta amb una altra dosi, es diu abans de confirmar |
+| Ploma | selector dins de la barra | **fila de xips** a dalt (número, presentació, saldo, estat) i tria explícita per a cada registre |
+| On es toca | graella de cel·les (tota amb confirmació) | **targeta de propera dosi** amb botó gran, o les **dues llistes** (properes dates / últimes dosis) |
+| Estats del pla | fitxa del dia des de la cel·la | la mateixa fitxa (icona de cada fila) |
+
+- **Targeta de propera data**: data (amb avís *endarrerida*), dosi i d'on surt
+  (*la teva última dosi* / *la pauta*) i el botó `Registra {dosi}`.
+- **Properes dates**: propostes pendents amb la seva ploma i el seu estat;
+  les omeses/cancel·lades surten amb el xip i **sense botó de registre**, i
+  registrar-ne una **la tanca** (passa a «Últimes dosis»).
+- **Últimes dosis**: els últims registres reals; des de cada fila s'obre la
+  fitxa del dia (Edita / Elimina / estats), idèntica a la del calendari.
+- Sense tractament o sense ploma, la pestanya condueix a crear-los.
+
+Prova E2E: `e2e/direct.mjs` (pestanya, registre amb confirmació + Desfés, tria
+de ploma que canvia el registre, tancament de proposta i fitxa compartida).
 
 ## Inventari de plomes, costos i dashboard
 
