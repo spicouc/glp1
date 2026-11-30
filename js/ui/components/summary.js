@@ -14,6 +14,8 @@ import {
   currentDose,
   nextDueDate,
   penBalance,
+  scheduleAt,
+  sortedSchedules,
   penDoseSummary,
   projectBalance,
   treatmentCosts,
@@ -114,12 +116,31 @@ export function summaryOf(patient) {
   const rows = treatment && pen ? projectBalance(treatment, { pen }) : [];
   const today = todayISO();
   const nextRow = rows.find((r) => cmpDates(r.date, today) >= 0) || rows[0] || null;
-  const doses = nextRow ? completeDoses(balance, nextRow.amount) : { completes: 0, remainder: 0, valid: false };
   const alerts = buildAlerts(patient, today);
   const visibleAdmins = treatment ? allAdministrations(treatment) : [];
   const last = visibleAdmins.length ? visibleAdmins[visibleAdmins.length - 1] : null;
 
-  return { treatment, drug, pen, dose, due, balance, rows, nextRow, doses, alerts, last, today };
+  // Quina és la PRÒXIMA dosi a prendre? Guanya la font MÉS NOVA de les dues:
+  //  - l'última dosi registrada, si la pauta no s'ha tocat després;
+  //  - la pauta vigent, si s'ha canviat després de l'última dosi.
+  // Abans es mostrava sempre la de la pauta: qui feia 60 clics veia
+  // «Properes dosis: 30 clics» i un recompte de dosis fet a 30 (reportat per
+  // una usuària real), tot i que el calendari proposava correctament.
+  const schedule = treatment ? (scheduleAt(treatment, today) || sortedSchedules(treatment)[0]) : null;
+  const pautaIsNewer = Boolean(schedule && last && cmpDates(schedule.startDate, last.date) > 0);
+  const realAmount = last && last.amount != null && !pautaIsNewer ? Number(last.amount) : null;
+  const nextAmount = realAmount != null
+    ? realAmount
+    : (nextRow ? Number(nextRow.amount) : null);
+  const nextSource = realAmount != null ? 'real' : (nextRow ? 'projected' : null);
+  const doses = nextAmount != null
+    ? completeDoses(balance, nextAmount)
+    : { completes: 0, remainder: 0, valid: false };
+
+  return {
+    treatment, drug, pen, dose, due, balance, rows, nextRow,
+    nextAmount, nextSource, doses, alerts, last, today,
+  };
 }
 
 function stat(label, value, { tone = '' } = {}) {
@@ -240,7 +261,7 @@ export function summaryBlocks(patient, { variant = 'card' } = {}) {
 
   if (s.pen) {
     const capacity = Number(s.pen.initialCapacity || 0);
-    const insufficient = s.balance != null && s.nextRow && s.balance < s.nextRow.amount;
+    const insufficient = s.balance != null && s.nextAmount != null && s.balance < s.nextAmount;
     nodes.push(
       h(
         'div',
@@ -252,8 +273,11 @@ export function summaryBlocks(patient, { variant = 'card' } = {}) {
         progressBar(s.balance, capacity, { danger: insufficient }),
         h('div', { class: 'penbox__meta' },
           h('span', { class: 'penbox__balance' }, `${t('doses.saldo')}: ${formatNumber(s.balance)} ${unitLabel(s.pen.capacityUnit)}`),
-          s.nextRow
-            ? h('span', { class: 'penbox__next', title: t('k.projected') }, t('doses.nextFull', { value: amountLabel(s.nextRow.amount, s.pen.capacityUnit) }))
+          s.nextAmount != null
+            ? h('span', {
+                class: 'penbox__next',
+                title: t(s.nextSource === 'real' ? 'k.real' : 'k.projected'),
+              }, t('doses.nextFull', { value: amountLabel(s.nextAmount, s.pen.capacityUnit) }))
             : null
         ),
         s.doses.valid

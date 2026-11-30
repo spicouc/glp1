@@ -239,6 +239,19 @@ try {
   if (!/Cancel·lada/.test(cancelledStill || '')) problems.push('Registrar ha tret la proposta cancel·lada: ' + cancelledStill);
   else log('✓ el registre real conviu amb les propostes estatades');
 
+  // --- resum: la propera dosi i el recompte segueixen l'última dosi real ----
+  // (cas Sonia: pauta de 2,5 mg = 30 clics, última dosi registrada 5 mg = 60)
+  const resumTxt = (await page.locator('.summary').innerText().catch(() => '')).replace(/\n/g, ' ');
+  if (!/Properes dosis: 60 clics/.test(resumTxt)) {
+    problems.push('El resum no segueix l\'última dosi real (60 clics): ' + resumTxt.slice(0, 260));
+  } else if (/Properes dosis: 30 clics/.test(resumTxt)) {
+    problems.push('El resum encara diu 30 clics (pauta) en comptes de 60: ' + resumTxt.slice(0, 260));
+  } else if (!/3 dosis completes/.test(resumTxt)) {
+    problems.push('El recompte de dosis no es fa a partir de 60: ' + resumTxt.slice(0, 260));
+  } else {
+    log('✓ resum: propera dosi = última dosi real (60 clics) i recompte a partir d\'allà');
+  }
+
   // --- editor de fases ----------------------------------------------------
   at('fases');
   await page.locator('.tab', { hasText: 'Tractament' }).click();

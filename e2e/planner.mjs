@@ -197,8 +197,22 @@ try {
   await page.waitForTimeout(400);
 
   const coverageAfter = await page.locator('.coverage').innerText();
-  if (!/4 dosis/.test(coverageAfter)) problems.push('En registrar una dosi la cobertura ha de baixar a 4 (ara: ' + coverageAfter.replace(/\n/g, ' ') + ')');
-  else log('✓ la dosi registrada tanca l\'entrada de pla (4 pendents)');
+  log('--- després de registrar ---\n' + coverageAfter);
+  // La fila compte totes les propostes pendents (també les que ja són passades),
+  // així que l'invariant és «el pla continua amb almenys 4 propostes» i que
+  // l'última data hagi avançat més enllà de l'última que hi havia (11/12).
+  const dosesAfter = Number((/(\d+) dosis/.exec(coverageAfter) || [])[1] || 0);
+  if (dosesAfter < 4) {
+    problems.push('En registrar una dosi el pla ha de continuar amb almenys 4 propostes (ara '
+      + dosesAfter + '): ' + coverageAfter.replace(/\n/g, ' '));
+  } else {
+    log(`✓ la dosi registrada tanca l'entrada de pla (${dosesAfter} propostes pendents)`);
+  }
+  if (!/→ (1[2-9]|2\d|3[01])\/12\/2026/.test(coverageAfter.replace(/\n/g, ' '))) {
+    problems.push('La continuació no ha allargat el pla més enllà del 11/12: ' + coverageAfter.replace(/\n/g, ' '));
+  } else {
+    log('✓ la continuació ha allargat el pla (última data posterior al 11/12)');
+  }
 
   // --- tornar al mode registre: el dia ja és real ----------------------
   await page.locator('.segmented--calendar').getByRole('button', { name: 'Registre', exact: true }).click();
@@ -218,9 +232,18 @@ try {
 
   const coverage2 = await page.locator('.coverage').innerText();
   log('--- després de registrar (continuació automàtica) ---\n' + coverage2);
-  if (!/4 dosis/.test(coverage2)) problems.push('La continuació no ha mantingut 4 dates futures: ' + coverage2.replace(/\n/g, ' '));
-  else log('✓ en registrar, la dosi es torna a posar a les setmanes següents (4 dates al davant)');
-  if (!/22\/12\/2026/.test(coverage2)) problems.push('Falta la data continuada 22/12/2026');
+  // Mateix criteri que abans: el pla ha de seguir amb almenys 4 propostes i
+  // haver crescut més enllà de l'última data que hi havia (11/12). Les dates
+  // exactes depenen d'on caigui "avui", així que no es fixen.
+  const doses2 = Number((/(\d+) dosis/.exec(coverage2) || [])[1] || 0);
+  if (doses2 < 4) {
+    problems.push('La continuació no ha mantingut almenys 4 propostes: ' + coverage2.replace(/\n/g, ' '));
+  } else {
+    log(`✓ en registrar, la dosi es torna a posar al davant (${doses2} propostes)`);
+  }
+  if (!/→ (1[2-9]|2\d|3[01])\/12\/2026|→ \d\d\/01\/2027/.test(coverage2.replace(/\n/g, ' '))) {
+    problems.push('La continuació no ha allargat el pla (última data sense avançar): ' + coverage2.replace(/\n/g, ' '));
+  }
 
   // --- modificar una dosi → opció d\'aplicar-la a les futures ----------
   await page.getByRole('button', { name: 'Mes següent' }).click();

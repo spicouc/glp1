@@ -78,7 +78,7 @@ npm run test:api       # tests de l'API (Python): auth, merge, rols, tokens, cat
                        #   duplicats, saldos, auditoria, purga, enllaç amb discrepància,
                        #   pla sense ploma (29)
 npm test               # tests unitaris: model, càlcul, pla, plomes, sync, catàleg,
-                       #   migració v3, estats, fases, inventari, pla sense ploma (111)
+                       #   migració v3, estats, fases, inventari, pla sense ploma (114)
 npm run e2e            # proves de navegador: arrenca la PILA AÏLLADA (:8098)
                        #   smoke.mjs   flux complet per la UI
                        #   pens.mjs    plomes: capacitat en clics, esborrar/restaurar,
@@ -855,9 +855,18 @@ sobrant        = saldo % dosiPrevista
 - La **projecció** recorre els trams de `schedules` (data d'inici + valor + mode
   + interval) a partir de l'última administració real i mostra el saldo
   resultant de cada pas, marcant on la ploma es queda curta.
+- **Propera dosi** (`Properes dosis: X` + recompte de dosis completes): guanya
+  la font **més nova** de les dues — l'**última dosi registrada**, tret que la
+  pauta s'hagi canviat **després** (llavors mana la pauta). Abans es mostrava
+  sempre el valor de la pauta: qui punxava 60 clics veia *«Properes dosis:
+  30 clics»* i el recompte fet a 30 (reportat per una usuària real), tot i que
+  el calendari proposava bé. La línia s'etiqueta d'on surt (*Registre real* /
+  *Projecció*), igual que la línia d'equivalència del mateix bloc.
 - **Alertes informatives**: `insufficient-pen` (falten N clics), `pen-runs-out`
   (s'esgotarà el DD/MM), `no-active-pen`, `unregistered-scheduled` i
-  `overdue-administration`. Cap d'elles conté una recomanació clínica.
+  `overdue-administration`. Cap d'elles conté una recomanació clínica. Es calculen
+  sobre la **projecció** (pauta), no sobre la dosi real: són alertes de
+  projectació i la cartera de ploma ja mostra el recompte a la dosi real.
 
 ---
 

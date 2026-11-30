@@ -220,8 +220,12 @@ try {
   await page.waitForSelector('.projlist');
   const proj = await page.locator('.projlist').innerText();
   log('--- projecció ---\n' + proj);
-  if (!/15 clics/.test(proj)) problems.push('La projecció no mostra la dosi de 15 clics');
+  // L'asserció forta és que la projecció ja segueix la FASE NOVA (30): les
+  // files de l'antiga pauta (15) són passades quan "avui" ja ha passat la
+  // transició i no es llisten, així que el 15 només és informatiu.
   if (!/30 clics/.test(proj)) problems.push('La projecció no mostra el canvi a 30 clics');
+  else if (!/15 clics/.test(proj)) log('ℹ la projecció ja no llista 15 clics (pauta antiga, passada)');
+  else log('✓ la projecció mostra les dues fases (15 i 30 clics)');
   await shot('08-projeccio');
 
   // --- 8. Nova ploma mantenint l'anterior --------------------------------
