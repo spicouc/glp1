@@ -12,7 +12,20 @@ export const WEEKDAYS_CA = ['dl', 'dm', 'dc', 'dj', 'dv', 'ds', 'dg'];
 
 const pad = (n) => String(n).padStart(2, '0');
 
+/**
+ * Data d'avui (ISO).
+ *
+ * Es pot FORÇAR des de fora amb la clau `glp1.today` a `localStorage` (valors
+ * vàlids: `AAAA-MM-DD`). Ho fan servir les proves E2E: les seves dates són
+ * fixes i, sense això, deixen de funcionar quan canvia el dia real (el
+ * calendari obre un altre mes, les propostes passen a passades, etc.). En ús
+ * normal no hi ha cap clau i és simplement la data real del sistema.
+ */
 export function todayISO() {
+  try {
+    const forced = globalThis.localStorage && globalThis.localStorage.getItem('glp1.today');
+    if (forced && /^\d{4}-\d{2}-\d{2}$/.test(forced)) return forced;
+  } catch { /* sense localStorage (node) */ }
   return toISO(new Date());
 }
 

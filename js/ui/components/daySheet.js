@@ -56,7 +56,7 @@ function adminRow({ patient, treatment, admin, onDeleted }) {
         btn(t('app.delete'), {
           variant: 'danger', icon: 'trash',
           onClick: async () => {
-            const ok = await confirmDialog(t('admin.deleteConfirm'), { okLabel: t('app.delete') });
+            const ok = await confirmDialog(t('admin.deleteDoseConfirm'), { okLabel: t('app.delete') });
             if (!ok) return;
             unlinkPlanFromAdmin(treatment, admin.id);
             tombstoneAdministration(treatment, admin.id);
@@ -237,7 +237,7 @@ export function openDaySheet({ patient, treatment, date, projection = null, quic
                 variant: 'accent', icon: 'syringe',
                 onClick: () => { close(); openAdminForm({ patient, treatment, date, quick }); },
               })
-            : btn(t('admin.create'), {
+            : btn(t('admin.createDose'), {
                 variant: 'primary', icon: 'plus',
                 onClick: () => { close(); openAdminForm({ patient, treatment, date }); },
               }))

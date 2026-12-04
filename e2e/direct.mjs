@@ -1,16 +1,17 @@
 // E2E: pestanya "Directe" (flux alternatiu de registre de dosis i plomes).
 //
-//   - la pestanya existeix i mostra plomes, propera dosi i llistes;
+//   - la pestanya existeix, mostra xips de ploma i SALDO en clics i dosis;
+//   - NO mostra calendari ni llista de propostes (només dosis registrades);
 //   - el botó gran confirma, registra (baixa el saldo) i es pot desfer;
 //   - triar una altra ploma canvia la ploma del registre;
-//   - registrar des d'una proposta la tanca i passa a "últimes dosis";
-//   - la fitxa del dia és la mateixa que des del calendari.
+//   - cada dosi registrada es pot EDITAR (canvia la data) i ESBORRAR
+//     (amb el text de confirmació propi d'una dosi i recalcul de saldos).
 //
 //   npm run e2e   (el runner arrenca la pila E2E aïllada)
 
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
-import { login, resetServer, BASE } from './helpers.mjs';
+import { login, resetServer, BASE, freezeToday } from './helpers.mjs';
 
 const EXE = process.env.CHROME_PATH || '/home/vinegart/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome';
 const SHOTS = process.env.SHOTS_DIR || '/tmp/opencode/glp1-shots';
@@ -37,13 +38,28 @@ const dialogClick = async (text) => {
   await l.waitFor({ state: 'visible', timeout: 5000 });
   await l.click();
 };
+const closeDialog = async () => {
+  await page.locator('.dialog__header button').click();
+  await page.waitForSelector('.dialog', { state: 'detached', timeout: 5000 }).catch(() => {});
+};
 const saldo = async () => (await page.locator('.penbox__balance').innerText().catch(() => '')).replace(/\n/g, ' ');
+const directTxt = async () => (await page.locator('.direct').innerText().catch(() => '')).replace(/\n/g, ' ');
+const realRows = async () => page.locator('.direct__row--real').count();
+/** Registra amb el botó gran (confirma) i espera que acabi. */
+const registerViaCta = async () => {
+  await page.locator('.direct__cta').click();
+  await page.waitForSelector('.dialog', { timeout: 5000 });
+  await dialogClick('Registra');
+  await page.waitForSelector('.dialog', { state: 'detached', timeout: 5000 }).catch(() => {});
+  await page.waitForTimeout(400);
+};
 
 let step = 'inici';
 const at = (v) => { step = v; };
 
 try {
   await resetServer();
+  await freezeToday(page); // data congelada: les dates de la prova són fixes
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await login(page);
   await page.waitForSelector('.view--patients');
@@ -66,38 +82,44 @@ try {
   await page.waitForSelector('.tabs');
   log('✓ base creada (Mounjaro, ploma #1 de 5 mg / 240 clics)');
 
-  // --- la pestanya existeix i es veu --------------------------------------
+  // --- la pestanya existeix: xips, saldo en clics i dosis, sense calendari
   at('pestanya');
   const tab = page.locator('.tab', { hasText: 'Directe' });
   if (!(await tab.count())) problems.push('No apareix la pestanya «Directe»');
   await tab.click();
   await page.waitForSelector('.direct', { timeout: 5000 });
-  const pensTxt = (await page.locator('.direct__pens').innerText().catch(() => '')).replace(/\n/g, ' ');
-  if (!/#1/.test(pensTxt) || !/240/.test(pensTxt)) {
-    problems.push('Els xips de ploma no mostren número i saldo: ' + pensTxt.slice(0, 160));
-  } else {
-    log('✓ xips de ploma:', pensTxt.slice(0, 120));
-  }
 
-  const nextTxt = (await page.locator('.direct__next').innerText().catch(() => '')).replace(/\n/g, ' ');
-  if (!/\d{2}\/\d{2}\/\d{4}/.test(nextTxt)) problems.push('La targeta de propera dosi no mostra data: ' + nextTxt.slice(0, 160));
-  if (!/30 clics/.test(nextTxt)) problems.push('La propera dosi no és la de la pauta (30 clics): ' + nextTxt.slice(0, 160));
-  if (!/última dosi|la pauta/.test(nextTxt)) problems.push('No s\'indica d\'on surt la dosi: ' + nextTxt.slice(0, 160));
-  else log('✓ propera dosi:', nextTxt.slice(0, 160));
+  const txt0 = await directTxt();
+  if (!/#1/.test(txt0)) problems.push('Els xips de ploma no mostren la ploma #1: ' + txt0.slice(0, 160));
+  if (!/240 clics/.test(txt0)) problems.push('El xip no mostra el saldo en clics: ' + txt0.slice(0, 160));
+
+  // saldo total i dosis restants, sempre visibles i en les dues unitats
+  if (!/Dosis restants\s+\d+ dosis \(\d+ clics\)/.test(txt0)) {
+    problems.push('No es veuen les dosis restants amb clics: ' + txt0.slice(0, 700));
+  } else log('✓ dosis restants en dosis i clics:', /Dosis restants\s+[^·]+/.exec(txt0)[0].trim());
+  if (!/Capacitat total\s+\d+ clics · \d+ dosis/.test(txt0)) {
+    problems.push('No es veu la capacitat total en clics i dosis: ' + txt0.slice(0, 700));
+  } else log('✓ capacitat total:', /Capacitat total\s+[^·]+ · \d+ dosis/.exec(txt0)[0].trim());
+
+  // res de calendari ni de propostes en aquesta pestanya
+  if (await page.locator('.direct__row--plan').count()) {
+    problems.push('La pestanya Directe llista propostes de pla (no hauria de fer-ho)');
+  }
+  if (/Properes dates|Obre el calendari/.test(txt0)) {
+    problems.push('La pestanya encara mostra calendari o llista de propostes: ' + txt0.slice(0, 260));
+  } else log('✓ sense calendari ni propostes: només dosis registrades');
 
   const ctaLabel = (await page.locator('.direct__cta').innerText().catch(() => '')).replace(/\n/g, ' ');
   if (!/Registra 30 clics/.test(ctaLabel)) problems.push('El botó gran no diu què registrarà: ' + ctaLabel);
   else log('✓ botó gran:', ctaLabel);
 
-  const recentTxt = (await page.locator('.direct').innerText()).replace(/\n/g, ' ');
-  if (!/Encara no hi ha cap dosi registrada/.test(recentTxt)) {
-    problems.push('Sense dosis, la llista d\'últimes no mostra l\'estat buit');
+  if (!/Encara no hi ha cap dosi registrada/.test(await directTxt())) {
+    problems.push('Sense dosis, la llista no mostra l\'estat buit');
   }
   await shot('30-direct-inici');
 
   // --- registrar amb el botó gran (confirma → registra → desfés) ---------
   at('registre ràpid');
-  const saldoBefore = await saldo();
   await page.locator('.direct__cta').click();
   await page.waitForSelector('.dialog', { timeout: 5000 });
   const conf = (await page.locator('.dialog').innerText()).replace(/\n/g, ' ');
@@ -110,23 +132,24 @@ try {
   await page.waitForSelector('.dialog', { state: 'detached', timeout: 5000 }).catch(() => {});
   await page.waitForTimeout(400);
 
-  const saldoAfter = await saldo();
-  if (saldoAfter === saldoBefore) problems.push('El registre no ha descomptat saldo: ' + saldoAfter);
-  else log(`✓ saldo ${saldoBefore} → ${saldoAfter}`);
-
-  const realRows = await page.locator('.direct__row--real').count();
-  if (realRows !== 1) problems.push(`La llista d'últimes dosis hauria de tenir 1 fila (té ${realRows})`);
-  else log('✓ la dosi ja surt a «Últimes dosis»');
+  if (!/Saldo actual: 210 clics/.test(await saldo())) problems.push('El registre no ha descomptat saldo: ' + await saldo());
+  else log('✓ saldo 240 → 210 clics');
+  const txt1 = await directTxt();
+  if (!/Dosis restants\s+3 dosis \(210 clics\)/.test(txt1)) {
+    problems.push('El saldo restant no s\'ha actualitzat (esperat 3 dosis / 210 clics): ' + txt1.slice(0, 700));
+  } else {
+    log('✓ dosis restants actualitzades: 3 dosis (210 clics)');
+  }
+  if (await realRows() !== 1) problems.push(`La dosi registrada no surt a la llista (${await realRows()})`);
 
   // Desfés de l'avís
   const undoBtn = page.locator('#app-toast .toast__action');
   if (await undoBtn.count()) {
     await undoBtn.click();
     await page.waitForTimeout(400);
-    const saldoUndo = await saldo();
-    if (saldoUndo !== saldoBefore) problems.push(`Desfés no ha tornat el saldo (${saldoBefore} → ${saldoUndo})`);
-    else log('✓ Desfés → saldo restaurat:', saldoUndo);
-    if (await page.locator('.direct__row--real').count()) problems.push('Desfés ha deixat la dosi a la llista');
+    if (!/Saldo actual: 240 clics/.test(await saldo())) problems.push('Desfés no ha tornat el saldo: ' + await saldo());
+    else log('✓ Desfés → saldo restaurat');
+    if (await realRows()) problems.push('Desfés ha deixat la dosi a la llista');
   } else {
     problems.push('L\'avís de registre no ofereix «Desfés»');
   }
@@ -154,11 +177,8 @@ try {
     const pressed1 = await page.locator('.direct__pen').filter({ hasText: '#1' }).first().getAttribute('aria-pressed');
     if (pressed !== 'true' || pressed1 === 'true') {
       problems.push(`La tria de ploma no queda marcada (#2=${pressed}, #1=${pressed1})`);
-    } else {
-      log('✓ ploma #2 triada (aria-pressed)');
-    }
+    } else log('✓ ploma #2 triada (aria-pressed)');
 
-    // el registre farà servir la ploma triada
     await page.locator('.direct__cta').click();
     await page.waitForSelector('.dialog', { timeout: 5000 });
     const conf2 = (await page.locator('.dialog').innerText()).replace(/\n/g, ' ');
@@ -166,11 +186,14 @@ try {
     else log('✓ la confirmació diu la ploma triada:', conf2.slice(0, 130));
     await dialogClick('Cancel·la');
     await page.waitForSelector('.dialog', { state: 'detached', timeout: 5000 }).catch(() => {});
+    // torna a la ploma #1 per als propers passos
+    await page.locator('.direct__pen').filter({ hasText: '#1' }).first().click();
+    await page.waitForTimeout(200);
   }
   await shot('31-direct-dues-plomes');
 
-  // --- propostes: registrar des de la llista tanca la proposta ----------
-  at('propostes');
+  // --- les propostes del pla NO surten aquí (això és només registre) ------
+  at('propostes amagades');
   await page.locator('.tab', { hasText: 'Calendari' }).click();
   await page.waitForSelector('.calgrid');
   await page.locator('.segmented--calendar').getByRole('button', { name: 'Pla', exact: true }).click();
@@ -181,51 +204,62 @@ try {
 
   await page.locator('.tab', { hasText: 'Directe' }).click();
   await page.waitForSelector('.direct');
-  const planRowsBefore = await page.locator('.direct__row--plan').count();
-  if (!planRowsBefore) problems.push('La pestanya Directe no llista les propostes pendents');
-  else log(`✓ properes dates: ${planRowsBefore} propostes`);
+  const txtPlans = await directTxt();
+  if (await page.locator('.direct__row--plan').count()) {
+    problems.push('Les propostes del pla surten a Directe (no haurien de sortir)');
+  }
+  if (/Properes dates|Obre el calendari/.test(txtPlans)) {
+    problems.push('Directe encara mostra referències al calendari: ' + txtPlans.slice(0, 200));
+  } else log('✓ Directe continua mostrant només les dosis registrades');
 
-  const firstRow = page.locator('.direct__row--plan').first();
-  const rowDate = (await firstRow.innerText()).split('\n')[0];
-  const saldoBeforeRow = await saldo();
-  await firstRow.getByRole('button', { name: 'Registra', exact: true }).click();
-  await page.waitForSelector('.dialog', { timeout: 5000 });
-  const confRow = (await page.locator('.dialog').innerText()).replace(/\n/g, ' ');
-  if (!/amb la ploma #\d/.test(confRow)) problems.push('La confirmació de la proposta no diu la ploma: ' + confRow.slice(0, 200));
-  await dialogClick('Registra');
+  // --- editar una dosi registrada ----------------------------------------
+  at('editar dosi');
+  await registerViaCta(); // assegura una dosi a la llista
+  const rowsBefore = await realRows();
+  const firstRow = page.locator('.direct__row--real').first();
+  const dateBefore = (await firstRow.innerText()).split('\n')[0];
+  await firstRow.getByRole('button', { name: 'Edita', exact: true }).click();
+  await page.waitForSelector('.dialog input[name="date"]', { timeout: 5000 });
+  await inDialog('input[name="date"]').fill('2026-12-25');
+  await dialogClick('Desa');
   await page.waitForSelector('.dialog', { state: 'detached', timeout: 5000 }).catch(() => {});
-  await page.waitForTimeout(400);
-
-  const planRowsAfter = await page.locator('.direct__row--plan').count();
-  const realRowsAfter = await page.locator('.direct__row--real').count();
-  const rowsAfterTxt = (await page.locator('.direct__row--plan').allInnerTexts()).join(' | ');
-  if (rowsAfterTxt.includes(rowDate)) {
-    problems.push(`La proposta registrada (${rowDate}) encara és a «Properes dates»: ` + rowsAfterTxt.slice(0, 220));
-  } else if (realRowsAfter < 1) {
-    problems.push('La dosi registrada no apareix a «Últimes dosis»');
-  } else {
-    log(`✓ proposta registrada (${rowDate}) → properes ${planRowsBefore} → ${planRowsAfter}, últimes ${realRowsAfter}`);
+  await page.waitForTimeout(500);
+  // pot aparèixer l'opció d'aplicar el canvi a les propostes futures
+  if (await page.locator('.dialog').count()) {
+    await dialogClick('Cancel·la').catch(() => {});
+    await page.waitForSelector('.dialog', { state: 'detached', timeout: 5000 }).catch(() => {});
   }
-  if ((await saldo()) === saldoBeforeRow) problems.push('Registrar des de la llista no ha descomptat saldo');
-  await shot('32-direct-propostes');
-
-  // --- la fitxa del dia és la mateixa que des del calendari ---------------
-  at('fitxa del dia');
-  const chev = page.locator('.direct__row--real').first().getByRole('button', { name: /fitxa del dia/i });
-  if (await chev.count()) {
-    await chev.click();
-    await page.waitForSelector('.dialog', { timeout: 5000 });
-    const sheet = (await page.locator('.dialog').innerText()).replace(/\n/g, ' ');
-    if (!/REGISTRE REAL|DOSE?I? PREVISTA|DOSI PREVISTA/i.test(sheet)) {
-      problems.push('La fitxa oberta des de Directe no és la del dia: ' + sheet.slice(0, 180));
-    } else {
-      log('✓ fitxa del dia compartida:', sheet.slice(0, 90));
-    }
-    await page.locator('.dialog__header button').click();
-    await page.waitForTimeout(250);
+  const rowsTxt = (await page.locator('.direct__row--real').allInnerTexts()).join(' | ');
+  if (!/25\/12\/2026/.test(rowsTxt)) {
+    problems.push(`L'edició no s'ha reflectit a la llista (${dateBefore} → 25/12/2026): ` + rowsTxt.slice(0, 240));
   } else {
-    problems.push('No hi ha cap botó per obrir la fitxa del dia');
+    log(`✓ dosi editada: ${dateBefore} → 25/12/2026`);
   }
+  if (await realRows() !== rowsBefore) problems.push("L'edició ha canviat el nombre de dosis");
+
+  // --- esborrar una dosi registrada ---------------------------------------
+  at('esborrar dosi');
+  const saldoBeforeDelete = await saldo();
+  const rowToDelete = page.locator('.direct__row--real').first();
+  await rowToDelete.getByRole('button', { name: 'Elimina', exact: true }).click();
+  await page.waitForSelector('.dialog', { timeout: 5000 });
+  const delTxt = (await page.locator('.dialog').innerText()).replace(/\n/g, ' ');
+  if (!/Vols eliminar aquesta administració/.test(delTxt)) {
+    problems.push('La confirmació no és la d\'una dosi (clau ombrejada?): ' + delTxt.slice(0, 220));
+  } else log('✓ confirmació d\'esborrat de dosi:', delTxt.slice(0, 120));
+  await dialogClick('Elimina');
+  await page.waitForSelector('.dialog', { state: 'detached', timeout: 5000 }).catch(() => {});
+  await page.waitForTimeout(500);
+
+  const rowsAfterDelete = await realRows();
+  if (rowsAfterDelete !== rowsBefore - 1) {
+    problems.push(`Esborrar no ha tret la dosi (${rowsBefore} → ${rowsAfterDelete})`);
+  } else log(`✓ dosi esborrada: ${rowsBefore} → ${rowsAfterDelete}`);
+  const saldoAfterDelete = await saldo();
+  if (saldoAfterDelete === saldoBeforeDelete) {
+    problems.push('Esborrar no ha recalculat el saldo: ' + saldoAfterDelete);
+  } else log(`✓ saldo recalculat: ${saldoBeforeDelete} → ${saldoAfterDelete}`);
+  await shot('32-direct-editar-esborrar');
 } catch (err) {
   problems.push(`pas «${step}» → ` + err.message.split('\n').slice(0, 3).join(' ⏎ '));
   await shot('99-error').catch(() => {});

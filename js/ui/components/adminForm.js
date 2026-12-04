@@ -273,11 +273,11 @@ export function openAdminForm({ patient, treatment, admin = null, date = null, q
   });
 
   const { close } = openDialog({
-    title: isEdit ? t('admin.new') : t('admin.create'),
+    title: isEdit ? t('admin.new') : t('admin.createDose'),
     body: form,
     actions: [
       btn(t('app.cancel'), { variant: 'ghost', onClick: () => close() }),
-      btn(isEdit ? t('app.save') : t('admin.create'), { variant: 'primary', onClick: () => form.requestSubmit() }),
+      btn(isEdit ? t('app.save') : t('admin.createDose'), { variant: 'primary', onClick: () => form.requestSubmit() }),
     ],
   });
 }

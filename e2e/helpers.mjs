@@ -14,6 +14,20 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 export const BASE = process.env.BASE_URL || `http://127.0.0.1:${process.env.GLP1_E2E_PORT || '8098'}/`;
 export const SHOTS = process.env.SHOTS_DIR || '/tmp/opencode/glp1-shots';
 
+/** Data "d'avui" de les proves: totes les suites tenen dates fixes. */
+export const TODAY = '2026-11-27';
+
+/**
+ * Congela `todayISO()` de l'aplicació abans de carregar cap pàgina (clau
+ * `glp1.today` a localStorage). Cal cridar-ho **ABANS** de `page.goto`: així
+ * les dates de les proves (nov/des 2026) deixen de dependre del dia real.
+ */
+export function freezeToday(page) {
+  return page.addInitScript((iso) => {
+    try { window.localStorage.setItem('glp1.today', iso); } catch { /* mode privat */ }
+  }, TODAY);
+}
+
 /** Credencials d'administració: env o fitxer .env del projecte. */
 export function credentials() {
   const user = process.env.GLP1_ADMIN_USER || 'admin';

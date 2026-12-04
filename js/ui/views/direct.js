@@ -3,21 +3,21 @@
 // Diferències amb el Calendari (i la seva barra d'eines):
 //  - la DOSI no es tria: surt de la teva última dosi registrada —o de la
 //    pauta si encara no n'hi ha cap—, la mateixa font que el resum;
-//  - la PLOMA es tria amb una fila de xips a dalt (saldo i estat a la vista),
-//    no amb un selector dins d'una barra d'eines;
-//  - no hi ha graella: una targeta amb la PRÒXIMA DOSI i un botó gran, i dues
-//    llistes (properes dates i últimes dosis) en lloc de cel·les.
+//  - la PLOMA es tria amb una fila de xips a dalt (saldo i estat a la vista);
+//  - NO hi ha calendari ni llista de propostes: aquí **només es veuen les dosis
+//    registrades**, i cadascuna es pot EDITAR o ESBORRAR;
+//  - el saldo es veu SEMPRE en les dues unitats (clics i dosis).
 //
 // Mateix model de dades i mateixes garanties que la resta de l'app: tot el
-// registre passa per `createQuickAdmin` (confirma, calcula saldos, enllaça la
-// proposta d'aquella data, ofereix Desfés) i les fitxes del dia són les
-// mateixes. Res d'aquí toca el Calendari: és una altra porta d'entrada.
+// registre passa per `createQuickAdmin` (confirma, recalcula saldos, enllaça la
+// proposta d'aquella data, ofereix Desfés) i editar/esborrar fa el mateix que
+// la fitxa del dia (tomba, no esborrat físic, i recompensa els saldos).
 
-import { h, btn, iconBtn, icon, chip, emptyState, formatNumber, penNumber, sectionCard } from '../dom.js';
+import { h, btn, iconBtn, icon, chip, emptyState, formatNumber, penNumber, progressBar, sectionCard } from '../dom.js';
 import { toast, confirmDialog } from '../modal.js';
 import { t, tStatus } from '../../i18n/index.js';
 import { navigate, patientPath } from '../router.js';
-import { update, selectedTreatmentOf, directPenOf, setDirectPen } from '../state.js';
+import { persist, update, selectedTreatmentOf, directPenOf, setDirectPen } from '../state.js';
 import { fmtShort, todayISO, cmpDates } from '../../core/dates.js';
 import { KIND } from '../../core/calc.js';
 import {
@@ -27,14 +27,16 @@ import {
   nextDueDate,
   penBalance,
   penById,
-  plannedEntries,
+  penDoseSummary,
   plansOnDate,
+  recomputeBalances,
   registerAmount,
+  tombstoneAdministration,
   treatmentDrug,
+  unlinkPlanFromAdmin,
   visiblePens,
 } from '../../core/calc.js';
-import { createQuickAdmin } from '../components/adminForm.js';
-import { openDaySheet } from '../components/daySheet.js';
+import { createQuickAdmin, openAdminForm } from '../components/adminForm.js';
 import { amountLabel, doseLabel, unitLabel } from '../components/summary.js';
 
 /** Proposta pendent d'una data (les omeses/cancel·lades no es poden registrar). */
@@ -84,8 +86,13 @@ function penChips(patient, treatment, current) {
 
   return h('div', { class: 'direct__pens', role: 'group', 'aria-label': t('direct.penPick') },
     pens.map((p) => {
+      const summary = penDoseSummary(treatment, p);
       const balance = penBalance(treatment, p);
       const selected = Boolean(current && p.id === current.id);
+      // Sempre les dues unitats: clics i dosis (quan la ploma es mesura en clics)
+      const amount = summary
+        ? `${formatNumber(summary.balanceClicks)} ${t('admin.clicks')} · ${summary.full} ${t('direct.dosesShort')}`
+        : (balance == null ? '—' : `${formatNumber(balance)} ${unitLabel(p.capacityUnit)}`);
       return h('button', {
         type: 'button',
         class: `direct__pen ${selected ? 'is-selected' : ''}`,
@@ -93,42 +100,62 @@ function penChips(patient, treatment, current) {
         onClick: () => { setDirectPen(patient.id, p.id); update('direct-pen'); },
       },
       h('b', {}, `#${penNumber(treatment.pens, p.id)}${p.presentationMg ? ` · ${formatNumber(p.presentationMg)} mg` : ''}`),
-      h('span', {}, balance == null
-        ? '—'
-        : `${t('doses.saldo')}: ${formatNumber(balance)} ${unitLabel(p.capacityUnit)}`),
+      h('span', {}, amount),
       h('span', { class: 'direct__pen-status' }, tStatus('pen', p.status)));
     }),
     addBtn);
 }
 
-function planRow({ patient, treatment, entry, onRegister, onOpen }) {
-  const status = entry.status || 'planned';
-  const inactive = status === 'omitted' || status === 'cancelled';
-  const pen = entry.penId ? penById(treatment, entry.penId) : null;
-  const overdue = cmpDates(entry.date, todayISO()) < 0;
+/**
+ * Saldo de la ploma TRIADA, sempre visible i en les dues unitats:
+ * saldo actual (clics), dosis restants (dosis + clics), sobrant i capacitat
+ * total. Per a les plomes sense clics coneguts es mostra en la seva unitat.
+ */
+function balanceCard(treatment, pen) {
+  if (!pen) return null;
+  const summary = penDoseSummary(treatment, pen);
+  const balance = penBalance(treatment, pen);
+  const capacity = Number(pen.initialCapacity || 0);
+  const unit = unitLabel(pen.capacityUnit);
+  const n = penNumber(treatment.pens, pen.id);
 
-  return h('li', { class: 'direct__row direct__row--plan' },
-    h('span', { class: 'direct__date' }, fmtShort(entry.date)),
-    h('div', { class: 'direct__meta' },
-      h('strong', {}, `${amountLabel(entry.amount, entry.unit)} · ${pen ? `#${penNumber(treatment.pens, pen.id)}` : t('plan.noPenShort')}`),
-      status !== 'planned' ? chip(t(`plan.status.${status}`), { tone: inactive ? 'muted' : 'warn' }) : null,
-      overdue && !inactive ? chip(t('direct.overdue'), { tone: 'warn' }) : null),
-    h('div', { class: 'direct__actions' },
-      inactive
-        ? null
-        : btn(t('direct.register'), { variant: 'primary', icon: 'syringe', cls: 'direct__rowbtn', onClick: () => onRegister(entry.date) }),
-      iconBtn('chevronRight', t('direct.openSheet'), () => onOpen(entry.date))));
+  const rows = [h('dt', {}, t('doses.saldo')), h('dd', {}, `${formatNumber(balance)} ${unit}`)];
+
+  if (summary) {
+    rows.push(
+      h('dt', {}, t('direct.remaining')),
+      h('dd', {}, t('direct.remainingValue', { n: summary.full, clicks: formatNumber(summary.balanceClicks) })),
+      summary.remainder > 0
+        ? h('dt', {}, t('direct.remainder'))
+        : null,
+      summary.remainder > 0
+        ? h('dd', {}, `${formatNumber(summary.remainder)} ${t('admin.clicks')}`)
+        : null,
+      h('dt', {}, t('direct.capacity')),
+      h('dd', {}, t('direct.capacityValue', {
+        clicks: formatNumber(summary.capacityClicks),
+        n: Math.round(summary.capacityClicks / summary.clicksPerDose),
+      })));
+  } else {
+    rows.push(h('dt', {}, t('direct.capacity')), h('dd', {}, `${formatNumber(capacity)} ${unit}`));
+  }
+
+  return sectionCard(t('direct.balanceTitle', { pen: `#${n}` }),
+    summary ? progressBar(balance, capacity) : null,
+    h('dl', { class: 'kv-dl' }, rows.filter(Boolean)));
 }
 
-function realRow({ treatment, admin, onOpen }) {
+function realRow({ patient, treatment, admin, onEdit, onDelete }) {
   const pen = penById(treatment, admin.penId);
   return h('li', { class: 'direct__row direct__row--real' },
     h('span', { class: 'direct__date' }, fmtShort(admin.date)),
     h('div', { class: 'direct__meta' },
       h('strong', {}, amountLabel(admin.amount, admin.unit)),
-      h('span', {}, pen ? `#${penNumber(treatment.pens, pen.id)}` : t('plan.noPenShort'))),
+      h('span', {}, pen ? `#${penNumber(treatment.pens, pen.id)}` : t('plan.noPenShort')),
+      admin.mg != null ? h('span', { class: 'muted small' }, `${formatNumber(admin.mg)} mg`) : null),
     h('div', { class: 'direct__actions' },
-      iconBtn('chevronRight', t('direct.openSheet'), () => onOpen(admin.date))));
+      iconBtn('pencil', t('app.edit'), () => onEdit(admin)),
+      iconBtn('trash', t('app.delete'), () => onDelete(admin))));
 }
 
 export function renderDirect(patient) {
@@ -150,11 +177,7 @@ export function renderDirect(patient) {
   const overdue = cmpDates(due, today) < 0;
   const next = doseToRegister(treatment, pen, drug, due);
 
-  const openSheet = (date) => {
-    openDaySheet({ patient, treatment, date, plans: plansOnDate(treatment, date) });
-  };
-
-  /** Registre ràpid: confirma, registra (i enllaça la proposta) o desfà. */
+  /** Registrar (confirma, descompta i, si aquella data té proposta, la tanca). */
   const registerAt = async (date) => {
     const entry = entryAt(treatment, date);
     const target = (entry && entry.penId && penById(treatment, entry.penId)) || pen;
@@ -197,10 +220,27 @@ export function renderDirect(patient) {
     });
   };
 
-  const upcoming = plannedEntries(treatment)
-    .filter((p) => cmpDates(p.date, today) >= 0)
-    .slice(0, 6);
-  const recent = allAdministrations(treatment).slice(-5).reverse();
+  /** Editar una dosi registrada: el mateix formulari que des de la fitxa. */
+  const editAdmin = (admin) => openAdminForm({ patient, treatment, admin });
+
+  /**
+   * Esborrar una dosi registrada: mateixa regla que la resta de l'app — tomba
+   * (es sincronitza), es desenllaça la proposta i es recompensen els saldos.
+   */
+  const deleteAdmin = async (admin) => {
+    const ok = await confirmDialog(t('admin.deleteDoseConfirm'), { okLabel: t('app.delete') });
+    if (!ok) return;
+    unlinkPlanFromAdmin(treatment, admin.id);
+    tombstoneAdministration(treatment, admin.id);
+    recomputeBalances(treatment);
+    persist(patient);
+    update('admin-deleted');
+    toast(t('form.deleted'), { tone: 'ok' });
+  };
+
+  // Aquí només es llisten les DOSIS REGISTRADES (les propostes i el calendari
+  // es gestionen des de la seva pestanya).
+  const recent = allAdministrations(treatment).slice(-20).reverse();
 
   const nextCard = sectionCard(t('direct.next'),
     h('div', { class: 'direct__next' },
@@ -226,24 +266,16 @@ export function renderDirect(patient) {
         onClick: () => (pens.length ? registerAt(due) : navigate(patientPath(patient.id, 'pens'))),
       })));
 
-  const upcomingCard = sectionCard(t('direct.upcoming'),
-    upcoming.length
-      ? h('ul', { class: 'direct__list' },
-        upcoming.map((entry) => planRow({ patient, treatment, entry, onRegister: registerAt, onOpen: openSheet })))
-      : h('p', { class: 'muted small' }, t('direct.noUpcoming')),
-    h('p', { class: 'muted small' },
-      btn(t('direct.toCalendar'), { variant: 'ghost', icon: 'calendar', onClick: () => navigate(patientPath(patient.id, 'calendar')) })));
-
   const recentCard = sectionCard(t('direct.recent'),
     recent.length
       ? h('ul', { class: 'direct__list' },
-        recent.map((admin) => realRow({ treatment, admin, onOpen: openSheet })))
+        recent.map((admin) => realRow({ patient, treatment, admin, onEdit: editAdmin, onDelete: deleteAdmin })))
       : h('p', { class: 'muted small' }, t('direct.noRecent')));
 
   return h('div', { class: 'direct' },
     h('p', { class: 'muted small' }, t('direct.intro')),
     penChips(patient, treatment, pen),
+    balanceCard(treatment, pen),
     nextCard,
-    upcomingCard,
     recentCard);
 }

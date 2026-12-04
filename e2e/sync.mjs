@@ -5,7 +5,7 @@
 
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
-import { BASE, SHOTS, login, resetServer, waitForSynced } from './helpers.mjs';
+import { BASE, SHOTS, login, resetServer, waitForSynced, freezeToday } from './helpers.mjs';
 
 const problems = [];
 const log = (...a) => console.log(...a);
@@ -31,6 +31,7 @@ try {
   const ctxA = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const a = await ctxA.newPage();
   watch(a, 'A');
+  await freezeToday(a);
   await a.goto(BASE, { waitUntil: 'networkidle' });
   await login(a);
   await a.waitForSelector('.view--patients');
@@ -50,6 +51,7 @@ try {
   const ctxB = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const b = await ctxB.newPage();
   watch(b, 'B');
+  await freezeToday(b);
   await b.goto(BASE, { waitUntil: 'networkidle' });
   await login(b);
   await b.waitForSelector('.view--patients');

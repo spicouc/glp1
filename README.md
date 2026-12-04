@@ -106,6 +106,14 @@ així que el runner no pot declarar «tot verd» tenint-ne de fallides:
 abans `inventory.mjs` i `planestats.mjs` acabaven sense codi de sortida i els
 seus errors passaven desapercebuts.
 
+**Les proves congelen «avui»**: `freezeToday(page)` (a `e2e/helpers.mjs`) posa
+la clau `glp1.today` = `2026-11-27` a `localStorage` abans de carregar cap
+pàgina, i `todayISO()` la respecta. Les dates dels E2E són fixes (nov/des 2026)
+i, sense això, depenen del dia real: quan el dia va passar al 4 de desembre van
+caure **5 suites de cop** (el calendari obre un altre mes i les propostes de
+novembre passaven a passades). En ús normal no hi ha cap clau i `todayISO()` és
+la data real (prova: `test/dates.test.mjs`).
+
 `npm run e2e` passa per un **runner** (`e2e/runner.mjs`): arrenca la pila E2E,
 fa un *snapshot* del servidor (`/tmp/opencode/glp1-e2e-server-snapshot.json`:
 pacients **i catàleg de fàrmacs**, que les proves d'administració poden editar),
@@ -797,30 +805,41 @@ dades existents.
 
 ## Pestanya «Directe» (flux alternatiu de registre)
 
-Una **segona porta d'entrada** per provar el registre de dosis i plomes sense
-passar pel calendari (`js/ui/views/direct.js`, `#/p/<id>/direct`). Mateix model
-de dades i mateixes garanties: res d'aquí escriu per una altra via — tot passa
-per `createQuickAdmin` (confirma, recalcula saldos, **enllaça la proposta**
-d'aquella data i ofereix **Desfés**) i la fitxa del dia és la mateixa.
+Una **segona porta d'entrada** per registrar dosis sense passar pel calendari
+(`js/ui/views/direct.js`, `#/p/<id>/direct`). Mateix model de dades i mateixes
+garanties: res d'aquí escriu per una altra via — tot passa per
+`createQuickAdmin` (confirma, recalcula saldos, **enllaça la proposta** d'aquella
+data i ofereix **Desfés**) i editar/esborrar fa el mateix que la fitxa del dia.
 
 | | **Calendari** | **Directe** |
 |---|---|---|
 | Dosi | es tria a la barra (mode + valor) | **ve sola**: l'última dosi registrada, o la pauta si no n'hi ha cap (mateixa font que el resum). Si la data té una proposta amb una altra dosi, es diu abans de confirmar |
-| Ploma | selector dins de la barra | **fila de xips** a dalt (número, presentació, saldo, estat) i tria explícita per a cada registre |
-| On es toca | graella de cel·les (tota amb confirmació) | **targeta de propera dosi** amb botó gran, o les **dues llistes** (properes dates / últimes dosis) |
-| Estats del pla | fitxa del dia des de la cel·la | la mateixa fitxa (icona de cada fila) |
+| Ploma | selector dins de la barra | **fila de xips** a dalt (número, presentació, saldo en clics i dosis, estat) i tria explícita per a cada registre |
+| Què es veu | graella de cel·les amb propostes i registres | **només les dosis registrades** (cap calendari ni llista de propostes: aquestes es dissenyen des de la seva pestanya) |
+| Accions | fitxa del dia des de la cel·la | **Edita** i **Elimina** a cada fila, a més del botó gran de registre |
 
 - **Targeta de propera data**: data (amb avís *endarrerida*), dosi i d'on surt
-  (*la teva última dosi* / *la pauta*) i el botó `Registra {dosi}`.
-- **Properes dates**: propostes pendents amb la seva ploma i el seu estat;
-  les omeses/cancel·lades surten amb el xip i **sense botó de registre**, i
-  registrar-ne una **la tanca** (passa a «Últimes dosis»).
-- **Últimes dosis**: els últims registres reals; des de cada fila s'obre la
-  fitxa del dia (Edita / Elimina / estats), idèntica a la del calendari.
+  (*la teva última dosi* / *la pauta*) i el botó `Registra {dosi}`. Un toc →
+  confirmació (dosi · data · ploma) → `Desfés`.
+- **Saldo sempre visible i en les dues unitats**: els xips mostren
+  `240 clics · 4 dosis`, i la targeta *Saldo i dosis* detalla
+  `Dosis restants: 3 dosis (210 clics)`, `Sobrant: 30 clics` i
+  `Capacitat total: 240 clics · 4 dosis` (per a les plomes mesurades en dosis,
+  en la seva unitat).
+- **Llista de dosis registrades** (últimes 20): data, dosi, ploma i mg, amb
+  **Edita** (mateix formulari que des de la fitxa) i **Elimina** (confirmació,
+  tomba —es sincronitza—, desenllaç de la proposta i recàlcul de saldos).
 - Sense tractament o sense ploma, la pestanya condueix a crear-los.
 
-Prova E2E: `e2e/direct.mjs` (pestanya, registre amb confirmació + Desfés, tria
-de ploma que canvia el registre, tancament de proposta i fitxa compartida).
+> Correcció que hi va sortir: les claus `admin.create` i `admin.deleteConfirm`
+> estaven definides **dues vegades** a `ca.js` (administració i usuari) i guanyava
+> la d'usuari, així que *esborrar una dosi* demanava *«Vols esborrar l'usuari
+> {name}?»*. Ara la dosi té clau pròpia (`admin.deleteDoseConfirm`) i el mateix
+> passa amb `treatment.phaseCancelled`.
+
+Prova E2E: `e2e/direct.mjs` (contingut i saldo en clics+dosis, registre amb
+confirmació + Desfés, tria de ploma que canvia el registre, propostes **no**
+llistes aquí, edició de data i esborrat amb recalcul de saldos).
 
 ## Inventari de plomes, costos i dashboard
 

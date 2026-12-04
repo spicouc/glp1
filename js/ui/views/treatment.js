@@ -507,7 +507,7 @@ function scheduleForm(patient, treatment, { existing = null, onClose = null } = 
         for (const p of targets) cancelPlan(treatment, p.id, t('treatment.phaseCancelReason'));
         persist(patient);
         update('plan-propagated');
-        toast(t('treatment.phaseCancelled', { n: targets.length }), { tone: 'ok' });
+        toast(t('treatment.phaseCancelledToast', { n: targets.length }), { tone: 'ok' });
       }]);
     } else {
       if ((doseChanged || rangeChanged) && targets.length) {

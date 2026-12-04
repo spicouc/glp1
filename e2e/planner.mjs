@@ -2,7 +2,7 @@
 //   node e2e/planner.mjs   (cal el servidor a BASE_URL)
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
-import { login, resetServer, BASE } from './helpers.mjs';
+import { login, resetServer, BASE, freezeToday } from './helpers.mjs';
 
 const EXE = process.env.CHROME_PATH || '/home/vinegart/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome';
 const SHOTS = process.env.SHOTS_DIR || '/tmp/opencode/glp1-shots';
@@ -31,6 +31,7 @@ const dialogClick = async (text) => {
 try {
   // --- base: pacient + tractament + ploma ------------------------------
   await resetServer();
+  await freezeToday(page); // data congelada: les dates de la prova són fixes
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await login(page);
   await page.waitForSelector('.view--patients');

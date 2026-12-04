@@ -1,5 +1,5 @@
 import { chromium } from 'playwright-core';
-import { login, resetServer, BASE } from './helpers.mjs';
+import { login, resetServer, BASE, freezeToday } from './helpers.mjs';
 import fs from 'node:fs';
 import { SCHEMA_VERSION } from '../js/core/validate.js';
 
@@ -18,6 +18,7 @@ page.on('console', (m) => {
 });
 
 await resetServer();
+await freezeToday(page); // data congelada: les dates de la prova són fixes
 await page.goto(BASE, { waitUntil: 'networkidle' });
 await login(page);
 await page.waitForSelector('.view--patients');
