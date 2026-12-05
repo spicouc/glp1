@@ -1,75 +1,45 @@
-// Pestanya "Directe": flux ALTERNATIU de registre de dosis i plomes.
+// Pestanya "Registre": flux alternatiu de registre de dosis i plomes.
 //
 // Diferències amb el Calendari (i la seva barra d'eines):
 //  - la DOSI no es tria: surt de la teva última dosi registrada —o de la
 //    pauta si encara no n'hi ha cap—, la mateixa font que el resum;
 //  - la PLOMA es tria amb una fila de xips a dalt (saldo i estat a la vista);
 //  - NO hi ha calendari ni llista de propostes: aquí **només es veuen les dosis
-//    registrades**, i cadascuna es pot EDITAR o ESBORRAR;
+//    registrades**, i cadascuna es pot EDITAR o ESBORRAR (plegades per
+//    defecte: el que es mira de cop és el saldo, no el diari);
 //  - el saldo es veu SEMPRE en les dues unitats (clics i dosis).
 //
-// Mateix model de dades i mateixes garanties que la resta de l'app: tot el
-// registre passa per `createQuickAdmin` (confirma, recalcula saldos, enllaça la
-// proposta d'aquella data, ofereix Desfés) i editar/esborrar fa el mateix que
-// la fitxa del dia (tomba, no esborrat físic, i recompensa els saldos).
+// Mateix model de dades i mateixes garanties que la resta de l'app: el registre
+// passa per `registerFlow` → `createQuickAdmin` (confirma, recalcula saldos,
+// enllaça la proposta d'aquella data, ofereix Desfés) i editar/esborrar fa el
+// mateix que la fitxa del dia (tomba, no esborrat físic, i recompensa saldos).
 
 import { h, btn, iconBtn, icon, chip, emptyState, formatNumber, penNumber, progressBar, sectionCard } from '../dom.js';
 import { toast, confirmDialog } from '../modal.js';
 import { t, tStatus } from '../../i18n/index.js';
-import { navigate, patientPath } from '../router.js';
-import { persist, update, selectedTreatmentOf, directPenOf, setDirectPen } from '../state.js';
+import { navigate, morePath } from '../router.js';
+import { persist, update, selectedTreatmentOf, setDirectPen } from '../state.js';
 import { fmtShort, todayISO, cmpDates } from '../../core/dates.js';
-import { KIND } from '../../core/calc.js';
 import {
-  activePen,
   allAdministrations,
-  currentDose,
   nextDueDate,
   penBalance,
   penById,
   penDoseSummary,
-  plansOnDate,
   recomputeBalances,
-  registerAmount,
   tombstoneAdministration,
-  treatmentDrug,
   unlinkPlanFromAdmin,
   visiblePens,
 } from '../../core/calc.js';
-import { createQuickAdmin, openAdminForm } from '../components/adminForm.js';
-import { amountLabel, doseLabel, unitLabel } from '../components/summary.js';
-
-/** Proposta pendent d'una data (les omeses/cancel·lades no es poden registrar). */
-function entryAt(treatment, date) {
-  return plansOnDate(treatment, date)
-    .find((p) => !p.registeredAdminId && !['omitted', 'cancelled'].includes(p.status || 'planned')) || null;
-}
+import { openAdminForm } from '../components/adminForm.js';
+import { amountLabel, unitLabel } from '../components/summary.js';
+import { doseToRegister, registerDose, resolvePen } from '../components/registerFlow.js';
 
 /**
- * Què registrarà el botó en una data:
- *  - la dosi és la de l'última administració real (o la pauta, si no n'hi ha);
- *  - si aquella data té una proposta, es mostra també la seva dosi perquè no
- *    hi hagi sorpreses (i l'enllaç la tanca amb la prescrita, mai al revés).
- * La quantitat es calcula amb la ploma SELECCIONADA (clics ≠ clics entre
- * presentacions diferents).
+ * Diari plegat per defecte: l'usuari que entra a Registre vol el SALDO, no la
+ * llista. L'estat viu fora del render perquè un re-render no el tanqui sol.
  */
-function doseToRegister(treatment, pen, drug, date) {
-  const entry = entryAt(treatment, date);
-  const dose = currentDose(treatment); // última real, sinó pauta
-  const mode = dose ? dose.mode : 'standard';
-  const value = dose && dose.value !== '' && dose.value != null ? Number(dose.value) : null;
-  const calc = pen && value != null ? registerAmount({ mode, value, pen, drug }) : { valid: false, amount: 0 };
-  const valid = Boolean(calc.valid && calc.amount);
-  return {
-    entry,
-    mode,
-    value,
-    valid,
-    label: valid ? amountLabel(calc.amount, calc.unit) : doseLabel(dose),
-    prevista: entry ? amountLabel(entry.amount, entry.unit) : null,
-    source: dose && dose.kind === KIND.REAL ? 'real' : 'schedule',
-  };
-}
+const diaryOpen = new Set();
 
 function penChips(patient, treatment, current) {
   const pens = visiblePens(treatment);
@@ -77,7 +47,7 @@ function penChips(patient, treatment, current) {
     type: 'button',
     class: 'direct__pen direct__pen--add',
     'aria-label': t('direct.newPen'),
-    onClick: () => navigate(patientPath(patient.id, 'pens')),
+    onClick: () => navigate(morePath(patient.id, 'pens')),
   }, icon('plus'), h('span', {}, t('direct.newPen')));
 
   if (!pens.length) {
@@ -158,67 +128,56 @@ function realRow({ patient, treatment, admin, onEdit, onDelete }) {
       iconBtn('trash', t('app.delete'), () => onDelete(admin))));
 }
 
+/** Diari de dosis REGISTRADES, plegat per defecte (compta i desplega). */
+function diaryCard({ patient, treatment, recent, onEdit, onDelete }) {
+  const open = diaryOpen.has(patient.id);
+
+  const toggle = h('button', {
+    type: 'button',
+    class: 'direct__toggle',
+    'aria-expanded': open ? 'true' : 'false',
+    onClick: () => {
+      if (open) diaryOpen.delete(patient.id);
+      else diaryOpen.add(patient.id);
+      update('diary-toggle');
+    },
+  },
+  icon('list'),
+  h('span', {}, open
+    ? t('direct.hideDiary')
+    : (recent.length
+      ? t(recent.length === 1 ? 'direct.showDiary1' : 'direct.showDiary', { n: recent.length })
+      : t('direct.recent'))),
+  icon('chevronRight'));
+
+  if (!recent.length) {
+    return sectionCard(t('direct.recent'), h('p', { class: 'muted small' }, t('direct.noRecent')));
+  }
+
+  return sectionCard(t('direct.recent'),
+    toggle,
+    open
+      ? h('ul', { class: 'direct__list' },
+        recent.map((admin) => realRow({ patient, treatment, admin, onEdit, onDelete })))
+      : null);
+}
+
 export function renderDirect(patient) {
   const treatment = selectedTreatmentOf(patient);
   if (!treatment) {
     return emptyState(
       t('treatment.empty'),
       t('treatment.emptyHint'),
-      btn(t('treatment.new'), { variant: 'primary', icon: 'plus', onClick: () => navigate(patientPath(patient.id, 'treatment')) })
+      btn(t('treatment.new'), { variant: 'primary', icon: 'plus', onClick: () => navigate(morePath(patient.id, 'treatment')) })
     );
   }
 
-  const drug = treatmentDrug(treatment);
   const pens = visiblePens(treatment);
-  const chosen = directPenOf(patient.id);
-  const pen = (chosen && penById(treatment, chosen)) || activePen(treatment) || pens[0] || null;
+  const pen = resolvePen(patient, treatment);
   const today = todayISO();
   const due = nextDueDate(treatment) || today;
   const overdue = cmpDates(due, today) < 0;
-  const next = doseToRegister(treatment, pen, drug, due);
-
-  /** Registrar (confirma, descompta i, si aquella data té proposta, la tanca). */
-  const registerAt = async (date) => {
-    const entry = entryAt(treatment, date);
-    const target = (entry && entry.penId && penById(treatment, entry.penId)) || pen;
-    if (!target) {
-      toast(t('direct.needPen'), { tone: 'warn' });
-      navigate(patientPath(patient.id, 'pens'));
-      return;
-    }
-    // Pla prescrit sense ploma: la triada aquí és la que rep (#2)
-    if (entry && !entry.penId) entry.penId = target.id;
-
-    const d = doseToRegister(treatment, target, drug, date);
-    if (!d.valid) { toast(t('cal.quickInvalid'), { tone: 'warn' }); return; }
-
-    const message = t('direct.confirm', {
-      value: d.label,
-      date: fmtShort(date),
-      pen: `#${penNumber(treatment.pens, target.id)}`,
-    }) + (d.prevista && d.prevista !== d.label
-      ? ` ${t('direct.confirmPlan', { prevista: d.prevista, value: d.label })}`
-      : '');
-    const ok = await confirmDialog(message, { danger: false, okLabel: t('direct.register') });
-    if (!ok) return;
-
-    const result = createQuickAdmin({
-      patient, treatment, date, pen: target,
-      quick: { penId: target.id, mode: d.mode, value: d.value },
-    });
-    if (!result || !result.ok) { toast(t('cal.quickInvalid'), { tone: 'warn' }); return; }
-
-    update('admin-created');
-    const linked = (treatment.plans || []).some((x) => x.registeredAdminId === result.admin.id);
-    const base = linked
-      ? t('plan.linked')
-      : t('cal.quickRegistered', { value: result.label, date: fmtShort(date) });
-    toast(result.extended ? `${base} ${t('plan.extended', { n: result.extended })}` : base, {
-      tone: 'ok',
-      actionLabel: t('cal.undo'),
-      onAction: () => { result.undo(); update('admin-undone'); toast(t('cal.undoDone'), { tone: 'ok' }); },
-    });
-  };
+  const next = doseToRegister(treatment, pen, due);
 
   /** Editar una dosi registrada: el mateix formulari que des de la fitxa. */
   const editAdmin = (admin) => openAdminForm({ patient, treatment, admin });
@@ -263,19 +222,15 @@ export function renderDirect(patient) {
       h('p', { class: 'muted small' }, t('direct.hint')),
       btn(pens.length ? t('direct.registerLabel', { value: next.valid ? next.label : '…' }) : t('direct.newPen'), {
         variant: 'accent', icon: pens.length ? 'syringe' : 'plus', block: true, cls: 'direct__cta',
-        onClick: () => (pens.length ? registerAt(due) : navigate(patientPath(patient.id, 'pens'))),
+        onClick: () => (pens.length
+          ? registerDose({ patient, treatment, date: due, pen })
+          : navigate(morePath(patient.id, 'pens'))),
       })));
-
-  const recentCard = sectionCard(t('direct.recent'),
-    recent.length
-      ? h('ul', { class: 'direct__list' },
-        recent.map((admin) => realRow({ patient, treatment, admin, onEdit: editAdmin, onDelete: deleteAdmin })))
-      : h('p', { class: 'muted small' }, t('direct.noRecent')));
 
   return h('div', { class: 'direct' },
     h('p', { class: 'muted small' }, t('direct.intro')),
     penChips(patient, treatment, pen),
     balanceCard(treatment, pen),
     nextCard,
-    recentCard);
+    diaryCard({ patient, treatment, recent, onEdit: editAdmin, onDelete: deleteAdmin }));
 }

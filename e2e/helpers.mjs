@@ -14,6 +14,23 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 export const BASE = process.env.BASE_URL || `http://127.0.0.1:${process.env.GLP1_E2E_PORT || '8098'}/`;
 export const SHOTS = process.env.SHOTS_DIR || '/tmp/opencode/glp1-shots';
 
+/**
+ * Obre una pestanya de la fitxa del pacient.
+ *   'Ara' | 'Registre' | 'Calendari' | 'Més'  → barra de dalt
+ *   'Tractament' | 'Plomes' | 'Pes / EA' | 'Historial' → seccions de «Més»
+ * (des del redisseny, els detalls tècnics no són pestanyes de dalt.)
+ */
+export async function openTab(page, label) {
+  const top = page.locator('.tabs .tab', { hasText: label }).first();
+  if (await top.count()) {
+    await top.click({ timeout: 10000 });
+    return;
+  }
+  await page.locator('.tabs .tab', { hasText: 'Més' }).first().click({ timeout: 10000 });
+  await page.waitForSelector('.more', { timeout: 5000 });
+  await page.locator('.segmented--more .segmented__btn', { hasText: label }).first().click({ timeout: 10000 });
+}
+
 /** Data "d'avui" de les proves: totes les suites tenen dates fixes. */
 export const TODAY = '2026-11-27';
 

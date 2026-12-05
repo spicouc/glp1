@@ -12,7 +12,7 @@
 
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
-import { login, resetServer, BASE, freezeToday } from './helpers.mjs';
+import { BASE, freezeToday, login, openTab, resetServer } from './helpers.mjs';
 
 const EXE = process.env.CHROME_PATH || '/home/vinegart/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome';
 const SHOTS = process.env.SHOTS_DIR || '/tmp/opencode/glp1-shots';
@@ -60,7 +60,7 @@ const openTrash = async () => {
 /** Canvia de pestanya i espera la vista (torna a clicar si cal). */
 const gotoTab = async (name, viewSel) => {
   for (let i = 0; i < 4; i += 1) {
-    await page.locator('.tab', { hasText: name }).click({ timeout: 10000 }).catch(() => {});
+    await openTab(page, name).catch(() => {});
     await page.waitForTimeout(300);
     if (await page.locator(viewSel).first().isVisible().catch(() => false)) return;
   }
@@ -159,7 +159,7 @@ try {
 
   // --- registres reals (mode clics, 15 clics) ---
     at('registres ploma #1');
-  await page.locator('.tab', { hasText: 'Calendari' }).click();
+  await openTab(page, 'Calendari');
   await page.waitForSelector('.calgrid');
   await page.locator('.segmented__btn', { hasText: 'Clics' }).first().click();
   await page.locator('input[aria-label="Valor"]').fill('15');
@@ -198,7 +198,7 @@ try {
   // --- registre a la ploma #2
     // i esborrat amb "moure les dades" -------------
     at('registres ploma #2');
-  await page.locator('.tab', { hasText: 'Calendari' }).click();
+  await openTab(page, 'Calendari');
   await page.waitForSelector('.calgrid');
   await page.locator('input[aria-label="Valor"]').fill('15');
   for (const d of ['22', '25']) {
@@ -261,7 +261,7 @@ try {
 
   // --- presets de dosi + dosi partida (mode Pla) ---
     at('presets');
-  await page.locator('.tab', { hasText: 'Calendari' }).click();
+  await openTab(page, 'Calendari');
   await page.waitForSelector('.calgrid');
   await page.locator('.segmented--calendar').getByRole('button', { name: 'Pla', exact: true }).click();
   const planner = page.locator('.card', { hasText: 'Planificació per plomes' });
@@ -378,7 +378,7 @@ try {
   await shot('59-ozempic-dues-plomes');
 
   // calendari: el selector de ploma llista les dues per triar
-  await page.locator('.tab', { hasText: 'Calendari' }).click();
+  await openTab(page, 'Calendari');
   await page.waitForSelector('.calgrid');
   const clicksBtn = page.locator('.segmented__btn', { hasText: 'Clics' }).first();
   if (await clicksBtn.count()) {

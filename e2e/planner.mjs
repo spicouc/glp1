@@ -2,7 +2,7 @@
 //   node e2e/planner.mjs   (cal el servidor a BASE_URL)
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
-import { login, resetServer, BASE, freezeToday } from './helpers.mjs';
+import { BASE, freezeToday, login, openTab, resetServer } from './helpers.mjs';
 
 const EXE = process.env.CHROME_PATH || '/home/vinegart/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome';
 const SHOTS = process.env.SHOTS_DIR || '/tmp/opencode/glp1-shots';
@@ -47,10 +47,10 @@ try {
   await inDialog('input[name="startDate"]').fill('2026-11-01');
   await dialogClick('Desa');
   await page.waitForSelector('.tabs');
-  await page.locator('.tab', { hasText: 'Tractament' }).click();
+  await openTab(page, 'Tractament');
   await page.waitForSelector('.schedules');
 
-  await page.locator('.tab', { hasText: 'Plomes' }).click();
+  await openTab(page, 'Plomes');
   await page.getByRole('button', { name: 'Nova ploma' }).first().click();
   await inDialog('select[name="presentationMg"]').selectOption('10');
   await inDialog('input[name="initialCapacity"]').fill('240');
@@ -60,7 +60,7 @@ try {
   log('✓ base creada (Mounjaro, ploma 10 mg / 240 clics)');
 
   // --- mode Pla ---------------------------------------------------------
-  await page.locator('.tab', { hasText: 'Calendari' }).click();
+  await openTab(page, 'Calendari');
   await page.waitForSelector('.calgrid');
   await page.locator('.segmented--calendar').getByRole('button', { name: 'Pla', exact: true }).click();
 
@@ -365,7 +365,7 @@ try {
   await shot('24-pla-esborrat');
 
   // --- esborrar TOT el registre de dosis (per tornar-lo a registrar) -----
-  await page.locator('.tab', { hasText: 'Tractament' }).click();
+  await openTab(page, 'Tractament');
   await page.waitForSelector('.view--treatment');
   const trtCard2 = page.locator('.view--treatment .card').filter({ hasText: 'Mounjaro' }).first();
   await trtCard2.getByRole('button', { name: 'Esborra el registre de dosis', exact: true }).click();
@@ -379,24 +379,32 @@ try {
   await page.locator('.dialog').getByRole('button', { name: 'Esborra el registre de dosis', exact: true }).first().click();
   await page.waitForTimeout(500);
 
-  await page.locator('.tab', { hasText: 'Calendari' }).click();
+  await openTab(page, 'Calendari');
   await page.waitForSelector('.calgrid');
   const realAfter = await page.locator('.day--real').count();
   if (realAfter !== 0) problems.push('Queden ' + realAfter + ' administracions després d\'esborrar el registre');
   else log('✓ registre de dosis esborrat (cap dia real)');
-  const sumAfter = (await page.locator('.summary').innerText()).replace(/\n/g, ' ');
-  if (!/Saldo actual: 240 clics/.test(sumAfter)) problems.push('El saldo no ha tornat a l\'inicial: ' + sumAfter.slice(0, 150));
+  await openTab(page, 'Registre');
+  await page.waitForSelector('.direct', { timeout: 5000 });
+  const sumAfter = (await page.locator('.direct').innerText()).replace(/\n/g, ' ');
+  if (!/Saldo actual\s+240 clics/.test(sumAfter)) problems.push('El saldo no ha tornat a l\'inicial: ' + sumAfter.slice(0, 150));
   else log('✓ el saldo de la ploma ha tornat a l\'inicial (240 clics)');
+  await openTab(page, 'Calendari');
+  await page.waitForSelector('.calgrid');
   await shot('26b-registre-buid');
 
   // --- persistència ----------------------------------------------------
   await page.reload({ waitUntil: 'networkidle' });
   await page.waitForSelector('.calgrid', { timeout: 8000 });
   const fitxaOk = await page.locator('.view--patient').count();
-  const resumOk = (await page.locator('.summary').innerText()).replace(/\n/g, ' ');
   log('✓ després de recarregar: la fitxa carrega i conserva les dades');
   if (fitxaOk !== 1) problems.push('La fitxa no s\'ha carregat després de recarregar');
-  if (!/Saldo actual: 240 clics/.test(resumOk)) problems.push('Les dades no han sobreviscut a la recàrrega: ' + resumOk.slice(0, 150));
+  await openTab(page, 'Registre');
+  await page.waitForSelector('.direct', { timeout: 8000 });
+  const resumOk = (await page.locator('.direct').innerText()).replace(/\n/g, ' ');
+  if (!/Saldo actual\s+240 clics/.test(resumOk)) problems.push('Les dades no han sobreviscut a la recàrrega: ' + resumOk.slice(0, 150));
+  await openTab(page, 'Calendari');
+  await page.waitForSelector('.calgrid', { timeout: 8000 });
   // --- pla sense ploma (issue #2): es dissenya en mg i la ploma ve després --
   // després de recarregar, el calendari torna en mode Registre → cal entrar
   // al mode Pla per veure el planificador
@@ -451,7 +459,7 @@ try {
   }
 
   // --- esborrar el tractament --------------------------------------------
-  await page.locator('.tab', { hasText: 'Tractament' }).click();
+  await openTab(page, 'Tractament');
   await page.waitForSelector('.view--treatment');
   const trtCard = page.locator('.view--treatment .card').filter({ hasText: 'Mounjaro' }).first();
   await trtCard.getByRole('button', { name: 'Esborra', exact: true }).click();
@@ -469,7 +477,7 @@ try {
   else log('✓ tractament esborrat (estat buit a la pestanya Tractament)');
   await shot('25-tractament-esborrat');
 
-  await page.locator('.tab', { hasText: 'Calendari' }).click();
+  await openTab(page, 'Calendari');
   await page.waitForTimeout(300);
   const calEmpty = await page.locator('.tabpanel .empty__title').first().innerText().catch(() => '(cap)');
   log('  calendari després d\'esborrar el tractament:', calEmpty);

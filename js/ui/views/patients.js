@@ -118,7 +118,7 @@ function patientCard(patient) {
     h(
       'div',
       { class: 'card__actions' },
-      btn(t('patients.open'), { variant: 'primary', icon: 'user', onClick: () => navigate(patientPath(patient.id, 'calendar')) }),
+      btn(t('patients.open'), { variant: 'primary', icon: 'user', onClick: () => navigate(patientPath(patient.id)) }),
       btn(t('app.edit'), { variant: 'secondary', icon: 'edit', onClick: () => patientFormDialog(patient) }),
       btn(archived ? t('patients.unarchive') : t('patients.archive'), {
         variant: 'ghost',

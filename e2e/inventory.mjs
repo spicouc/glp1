@@ -12,7 +12,7 @@
 
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
-import { login, resetServer, BASE, freezeToday } from './helpers.mjs';
+import { BASE, freezeToday, login, openTab, resetServer } from './helpers.mjs';
 
 const EXE = process.env.CHROME_PATH || '/home/vinegart/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome';
 const SHOTS = process.env.SHOTS_DIR || '/tmp/opencode/glp1-shots';
@@ -67,8 +67,10 @@ try {
   await page.waitForSelector('.tabs');
   log('✓ tractament creat');
 
-  // --- dashboard (fitxa del pacient) -------------------------------------
+  // --- indicadors tècnics (ara dins la pestanya «Més») --------------------
   at('dashboard');
+  await openTab(page, 'Més');
+  await page.waitForSelector('.more', { timeout: 5000 });
   const dash = await text('.stats--secondary');
   if (!dash) problems.push('El dashboard no té la segona fila d\'indicadors');
   for (const label of ['setmana', 'pes', 'inventari', 'costos']) {
@@ -80,7 +82,7 @@ try {
 
   // --- ploma: caducitat, obertura i preu ---------------------------------
   at('ploma inventari');
-  await page.locator('.tab', { hasText: 'Plomes' }).click();
+  await openTab(page, 'Plomes');
   await page.waitForSelector('.view--pens');
   await page.locator('.pen--active').getByRole('button', { name: 'Edita', exact: true }).click();
   await page.waitForSelector('.dialog input[name="expiryDate"]', { timeout: 5000 });
@@ -106,17 +108,17 @@ try {
   else log('✓ xip «Caduca aviat» a la targeta');
   await shot('91-ploma-inventari');
 
-  // --- alerta a la fitxa --------------------------------------------------
+  // --- alerta (viu a «Més», amb la resta d'avisos) ------------------------
   at('alerta caducitat');
-  await page.locator('.tab', { hasText: 'Calendari' }).click();
-  await page.waitForTimeout(300);
+  await openTab(page, 'Més');
+  await page.waitForSelector('.more', { timeout: 5000 });
   const alerts = await text('.alerts');
   if (!/caduca d'aquí a \d+ dies/.test(alerts)) problems.push('No hi ha alerta de caducitat: ' + (alerts || '(cap)'));
   else log('✓ alerta de caducitat:', alerts.slice(0, 140));
 
   // --- costos del tractament ---------------------------------------------
   at('costos');
-  await page.locator('.tab', { hasText: 'Tractament' }).click();
+  await openTab(page, 'Tractament');
   await page.waitForSelector('.view--treatment');
   const totals0 = await text('.costs__totals');
   if (!/Plomes:\s*129,00\s*€/.test(totals0)) problems.push('El total de plomes no surt: ' + totals0);
@@ -134,7 +136,7 @@ try {
 
   // --- salut: dada no validada → validada ---------------------------------
   at('salut');
-  await page.locator('.tab', { hasText: 'Pes / EA' }).click();
+  await openTab(page, 'Pes / EA');
   await page.waitForSelector('.view--health, .tabpanel');
   await page.getByRole('button', { name: 'Nou registre' }).click();
   await page.waitForSelector('.dialog', { timeout: 5000 });
@@ -165,6 +167,8 @@ try {
     problems.push('La validació no es reflecteix: ' + validated.slice(0, 200));
   } else log('✓ marcada com a validada');
 
+  await openTab(page, 'Més');
+  await page.waitForSelector('.more', { timeout: 5000 });
   const dash2 = await text('.stats--secondary');
   if (!/82,4 kg/.test(dash2)) problems.push('El pes no arriba al dashboard: ' + dash2.slice(0, 200));
   else log('✓ el pes apareix al dashboard');

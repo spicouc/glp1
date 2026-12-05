@@ -36,7 +36,7 @@ import {
 import { persist, update, selectedTreatmentOf } from '../state.js';
 import { addDays, todayISO, isValidISO, cmpDates, diffDays, fmtShort } from '../../core/dates.js';
 import { unitLabel, amountLabel } from '../components/summary.js';
-import { navigate, patientPath } from '../router.js';
+import {navigate, patientPath, morePath } from '../router.js';
 
 function conversionFields(drug, initial = null) {
   if (!drug) return null;
@@ -661,7 +661,7 @@ export function renderPens(patient) {
     return emptyState(
       t('treatment.empty'),
       t('treatment.emptyHint'),
-      btn(t('treatment.new'), { variant: 'primary', icon: 'plus', onClick: () => navigate(patientPath(patient.id, 'treatment')) })
+      btn(t('treatment.new'), { variant: 'primary', icon: 'plus', onClick: () => navigate(morePath(patient.id, 'treatment')) })
     );
   }
 

@@ -27,7 +27,7 @@ async function retry(fn, label, times = 3) {
   throw lastErr;
 }
 
-const SUITES = ['smoke', 'direct', 'pens', 'planner', 'paint', 'planestats', 'inventory', 'backup', 'sync'];
+const SUITES = ['now', 'smoke', 'direct', 'pens', 'planner', 'paint', 'planestats', 'inventory', 'backup', 'sync'];
 const E2E_PORT = process.env.GLP1_E2E_PORT || '8098';
 
 /** Arrenca la pila E2A aïllada (no toca mai la de producció del 8099). */

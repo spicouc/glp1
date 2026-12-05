@@ -43,7 +43,7 @@ import {
 } from '../../core/drugs.js';
 import { createPlanEntry } from '../../core/model.js';
 import { calendarState, update, persist, promptOnce, selectedTreatmentOf } from '../state.js';
-import { patientPath, navigate } from '../router.js';
+import { navigate, patientPath, morePath } from '../router.js';
 import { openDaySheet } from '../components/daySheet.js';
 import { penFormDialog } from './pens.js';
 import { createQuickAdmin } from '../components/adminForm.js';
@@ -62,7 +62,7 @@ function quickRegister({ patient, treatment, drug, pen, cal }) {
         t('cal.quick'),
         h('p', { class: 'muted warn' }, icon('alert'), ` ${t('cal.quickNoPen')}`),
         h('div', { class: 'row' },
-          btn(t('cal.quickNoPenCta'), { variant: 'primary', onClick: () => navigate(patientPath(patient.id, 'pens')) }))
+          btn(t('cal.quickNoPenCta'), { variant: 'primary', onClick: () => navigate(morePath(patient.id, 'pens')) }))
       ),
       isValid: () => false,
       quick: cal.quick,
@@ -323,7 +323,7 @@ export function renderCalendar(patient) {
     return emptyState(
       t('treatment.empty'),
       t('treatment.emptyHint'),
-      btn(t('treatment.new'), { variant: 'primary', icon: 'plus', onClick: () => navigate(patientPath(patient.id, 'treatment')) })
+      btn(t('treatment.new'), { variant: 'primary', icon: 'plus', onClick: () => navigate(morePath(patient.id, 'treatment')) })
     );
   }
 

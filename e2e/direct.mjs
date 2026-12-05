@@ -1,4 +1,4 @@
-// E2E: pestanya "Directe" (flux alternatiu de registre de dosis i plomes).
+// E2E: pestanya "Registre" (flux alternatiu de registre de dosis i plomes).
 //
 //   - la pestanya existeix, mostra xips de ploma i SALDO en clics i dosis;
 //   - NO mostra calendari ni llista de propostes (només dosis registrades);
@@ -11,7 +11,7 @@
 
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
-import { login, resetServer, BASE, freezeToday } from './helpers.mjs';
+import { BASE, freezeToday, login, openTab, resetServer } from './helpers.mjs';
 
 const EXE = process.env.CHROME_PATH || '/home/vinegart/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome';
 const SHOTS = process.env.SHOTS_DIR || '/tmp/opencode/glp1-shots';
@@ -42,7 +42,23 @@ const closeDialog = async () => {
   await page.locator('.dialog__header button').click();
   await page.waitForSelector('.dialog', { state: 'detached', timeout: 5000 }).catch(() => {});
 };
-const saldo = async () => (await page.locator('.penbox__balance').innerText().catch(() => '')).replace(/\n/g, ' ');
+// El saldo ja no és a la capçalera: es llegeix de la targeta «Saldo i dosis».
+const saldo = async () => {
+  const txt = (await page.locator('.direct').innerText().catch(() => '')).replace(/\n/g, ' ');
+  const m = /Saldo actual\s+([\d.,]+ clics)/.exec(txt);
+  return m ? `Saldo actual: ${m[1]}` : '(sense saldo)';
+};
+/** Desplega el diari si ve plegat (retorna si estava plegat). */
+const expandDiary = async () => {
+  const toggle = page.locator('.direct__toggle');
+  if (!(await toggle.count())) return false;
+  const wasClosed = (await toggle.getAttribute('aria-expanded')) !== 'true';
+  if (wasClosed) {
+    await toggle.click();
+    await page.waitForTimeout(250);
+  }
+  return wasClosed;
+};
 const directTxt = async () => (await page.locator('.direct').innerText().catch(() => '')).replace(/\n/g, ' ');
 const realRows = async () => page.locator('.direct__row--real').count();
 /** Registra amb el botó gran (confirma) i espera que acabi. */
@@ -84,8 +100,8 @@ try {
 
   // --- la pestanya existeix: xips, saldo en clics i dosis, sense calendari
   at('pestanya');
-  const tab = page.locator('.tab', { hasText: 'Directe' });
-  if (!(await tab.count())) problems.push('No apareix la pestanya «Directe»');
+  const tab = page.locator('.tab', { hasText: 'Registre' });
+  if (!(await tab.count())) problems.push('No apareix la pestanya «Registre»');
   await tab.click();
   await page.waitForSelector('.direct', { timeout: 5000 });
 
@@ -103,7 +119,7 @@ try {
 
   // res de calendari ni de propostes en aquesta pestanya
   if (await page.locator('.direct__row--plan').count()) {
-    problems.push('La pestanya Directe llista propostes de pla (no hauria de fer-ho)');
+    problems.push('La pestanya Registre llista propostes de pla (no hauria de fer-ho)');
   }
   if (/Properes dates|Obre el calendari/.test(txt0)) {
     problems.push('La pestanya encara mostra calendari o llista de propostes: ' + txt0.slice(0, 260));
@@ -140,6 +156,17 @@ try {
   } else {
     log('✓ dosis restants actualitzades: 3 dosis (210 clics)');
   }
+  // el diari ve PLEGAT: comprovem l'estat abans de desplegar-lo
+  const diaryToggle = page.locator('.direct__toggle');
+  if (!(await diaryToggle.count())) {
+    problems.push('Hi ha una dosi registrada però no apareix el botó del diari');
+  } else if ((await diaryToggle.getAttribute('aria-expanded')) !== 'false') {
+    problems.push('El diari ha de venir plegat per defecte');
+  } else {
+    log('✓ diari plegat per defecte:', (await diaryToggle.innerText()).replace(/\n/g, ' '));
+    await diaryToggle.click();
+    await page.waitForTimeout(250);
+  }
   if (await realRows() !== 1) problems.push(`La dosi registrada no surt a la llista (${await realRows()})`);
 
   // Desfés de l'avís
@@ -156,7 +183,7 @@ try {
 
   // --- una altra ploma: el registre en depèn ------------------------------
   at('selecció de ploma');
-  await page.locator('.tab', { hasText: 'Plomes' }).click();
+  await openTab(page, 'Plomes');
   await page.waitForSelector('.view--pens');
   await page.getByRole('button', { name: 'Nova ploma' }).first().click();
   await page.waitForSelector('.dialog select[name="presentationMg"]', { timeout: 5000 });
@@ -165,7 +192,7 @@ try {
   await page.waitForSelector('.dialog', { state: 'detached', timeout: 5000 }).catch(() => {});
   await page.waitForTimeout(300);
 
-  await page.locator('.tab', { hasText: 'Directe' }).click();
+  await openTab(page, 'Registre');
   await page.waitForSelector('.direct');
   const chip2 = page.locator('.direct__pen').filter({ hasText: '#2' }).first();
   if (!(await chip2.count())) {
@@ -194,7 +221,7 @@ try {
 
   // --- les propostes del pla NO surten aquí (això és només registre) ------
   at('propostes amagades');
-  await page.locator('.tab', { hasText: 'Calendari' }).click();
+  await openTab(page, 'Calendari');
   await page.waitForSelector('.calgrid');
   await page.locator('.segmented--calendar').getByRole('button', { name: 'Pla', exact: true }).click();
   await page.locator('.day--plan').first().waitFor({ timeout: 12000 }).catch(() => {});
@@ -202,20 +229,31 @@ try {
   if (!planCells) problems.push('El mode Pla no ha proposat cap data');
   else log(`✓ mode Pla: ${planCells} dates proposades`);
 
-  await page.locator('.tab', { hasText: 'Directe' }).click();
+  await openTab(page, 'Registre');
   await page.waitForSelector('.direct');
   const txtPlans = await directTxt();
   if (await page.locator('.direct__row--plan').count()) {
-    problems.push('Les propostes del pla surten a Directe (no haurien de sortir)');
+    problems.push('Les propostes del pla surten a Registre (no haurien de sortir)');
   }
   if (/Properes dates|Obre el calendari/.test(txtPlans)) {
-    problems.push('Directe encara mostra referències al calendari: ' + txtPlans.slice(0, 200));
-  } else log('✓ Directe continua mostrant només les dosis registrades');
+    problems.push('Registre encara mostra referències al calendari: ' + txtPlans.slice(0, 200));
+  } else log('✓ Registre continua mostrant només les dosis registrades');
 
   // --- editar una dosi registrada ----------------------------------------
   at('editar dosi');
-  await registerViaCta(); // assegura una dosi a la llista
+  await expandDiary(); // assegura el diari desplegat (ve plegat per defecte)
+  // La dosi pot anar a una altra ploma que la triada: si la data té proposta,
+  // mana la ploma de la proposta (i el diari ho diu). Per això, un cop
+  // registrada, mirem el saldo de la ploma que REALMENT l'ha rebuda.
+  await registerViaCta();
   const rowsBefore = await realRows();
+  const rowPen = (await page.locator('.direct__row--real .direct__meta').first().innerText().catch(() => ''))
+    .match(/#\d+/)?.[0];
+  if (rowPen) {
+    const chip = page.locator('.direct__pen').filter({ hasText: rowPen }).first();
+    if (await chip.count()) { await chip.click(); await page.waitForTimeout(250); }
+  }
+  log('✓ dosi registrada a la ploma', rowPen || '(sense número)');
   const firstRow = page.locator('.direct__row--real').first();
   const dateBefore = (await firstRow.innerText()).split('\n')[0];
   await firstRow.getByRole('button', { name: 'Edita', exact: true }).click();

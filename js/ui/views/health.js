@@ -7,7 +7,7 @@ import { createHealth } from '../../core/model.js';
 import { activeTreatment, allAdministrations, treatmentDrug } from '../../core/calc.js';
 import { persist, update, selectedTreatmentOf } from '../state.js';
 import { todayISO, isValidISO, cmpDates, fmtShort, fmtMedium, parseISO } from '../../core/dates.js';
-import { navigate, patientPath } from '../router.js';
+import {navigate, patientPath, morePath } from '../router.js';
 
 const EFFECTS = [
   ['nausea', 'health.nausea'],
@@ -207,7 +207,7 @@ export function renderHealth(patient) {
     return emptyState(
       t('treatment.empty'),
       t('treatment.emptyHint'),
-      btn(t('treatment.new'), { variant: 'primary', icon: 'plus', onClick: () => navigate(patientPath(patient.id, 'treatment')) })
+      btn(t('treatment.new'), { variant: 'primary', icon: 'plus', onClick: () => navigate(morePath(patient.id, 'treatment')) })
     );
   }
 

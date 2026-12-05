@@ -1,6 +1,6 @@
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
-import { login, resetServer, BASE, freezeToday } from './helpers.mjs';
+import { BASE, freezeToday, login, openTab, resetServer } from './helpers.mjs';
 
 const EXE = process.env.CHROME_PATH || '/home/vinegart/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome';
 const SHOTS = process.env.SHOTS_DIR || '/tmp/opencode/glp1-shots';
@@ -92,7 +92,7 @@ try {
   await dialogClick('Desa');
   await page.waitForSelector('.tabs');
   log('✓ tractament creat');
-  await page.locator('.tab', { hasText: 'Tractament' }).click();
+  await openTab(page, 'Tractament');
   await page.waitForSelector('.schedules');
   const schedText = await page.locator('.schedules').innerText();
   if (!/2,5 mg/.test(schedText)) {
@@ -103,7 +103,7 @@ try {
   await shot('02-tractament');
 
   // --- 3. Ploma ----------------------------------------------------------
-  await page.locator('.tab', { hasText: 'Plomes' }).click();
+  await openTab(page, 'Plomes');
   await page.waitForSelector('.view--pens');
   const autoPenCards = await page.locator('.pen', { hasText: 'Mounjaro · 5 mg' }).count();
   if (autoPenCards < 1) problems.push('No es veu la ploma automàtica amb la presentació triada (5 mg)');
@@ -119,7 +119,7 @@ try {
   await shot('03-plomes');
 
   // --- 4. Calendari: registre ràpid 15 clics en 4 dies -------------------
-  await page.locator('.tab', { hasText: 'Calendari' }).click();
+  await openTab(page, 'Calendari');
   await page.waitForSelector('.calgrid');
   await shot('04-calendari-buit');
 
@@ -134,8 +134,14 @@ try {
     await page.waitForSelector('.dialog', { state: 'detached', timeout: 5000 }).catch(() => {});
     await page.waitForTimeout(120);
   }
-  const after15 = await page.locator('.penbox__balance, .stat--real .stat__value').first().textContent();
+  // el saldo viu a Registre (la capçalera ja no el mostra)
+  await openTab(page, 'Registre');
+  await page.waitForSelector('.direct', { timeout: 5000 });
+  const after15 = /Saldo actual\s+([\d.,]+ clics)/.exec(
+    (await page.locator('.direct').innerText()).replace(/\n/g, ' '))?.[1];
   log('✓ 4 registres de 15 clics →', after15?.trim());
+  await openTab(page, 'Calendari');
+  await page.waitForSelector('.calgrid', { timeout: 5000 });
   await shot('05-calendari-15');
 
   // --- 5. Canvi a 30 clics: els anteriors no es toquen -------------------
@@ -190,7 +196,7 @@ try {
   await page.waitForTimeout(200);
 
   // --- 7. Projecció + dosis completes ------------------------------------
-  await page.locator('.tab', { hasText: 'Tractament' }).click();
+  await openTab(page, 'Tractament');
   await page.waitForSelector('.schedules');
   await inDialog('input[name="startDate"]').count(); // assegura formulari present
   const scheduleForm = page.locator('.form--inline');
@@ -217,7 +223,7 @@ try {
   const phaseRows = await page.locator('.schedules__row').allInnerTexts().catch(() => []);
   log('--- fases desades ---\n' + phaseRows.map((r) => r.replace(/\n/g, ' | ')).join('\n'));
 
-  await page.locator('.tab', { hasText: 'Calendari' }).click();
+  await openTab(page, 'Calendari');
   await page.waitForSelector('.projlist');
   const proj = await page.locator('.projlist').innerText();
   log('--- projecció ---\n' + proj);
@@ -230,7 +236,7 @@ try {
   await shot('08-projeccio');
 
   // --- 8. Nova ploma mantenint l'anterior --------------------------------
-  await page.locator('.tab', { hasText: 'Plomes' }).click();
+  await openTab(page, 'Plomes');
   await clickText('Nova ploma');
   await inDialog('select[name="presentationMg"]').selectOption('15');
   await inDialog('input[name="startDate"]').fill('2026-12-01');
@@ -242,11 +248,11 @@ try {
   await shot('09-historic-plomes');
 
   // --- 9. Historial i salut ---------------------------------------------
-  await page.locator('.tab', { hasText: 'Historial' }).click();
+  await openTab(page, 'Historial');
   await page.waitForSelector('.timeline');
   await shot('10-historial');
 
-  await page.locator('.tab', { hasText: 'Pes' }).click();
+  await openTab(page, 'Pes');
   await page.waitForSelector('.view--health');
   await clickText('Nou registre');
   await inDialog('input[name="weightKg"]').fill('82.4');

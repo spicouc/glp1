@@ -1,10 +1,17 @@
-// Fitxa del pacient: capçalera amb el resum i pestanyes.
+// Fitxa del pacient: capçalera curta + 4 pestanyes.
+//
+// Disseny en dues capes (redisseny 12/2026):
+//  - «Ara» és la pantalla d'entrada i només respon *toca registrar la dosi?*
+//    (cap bloc de dades: ni fàrmac, ni ploma, ni clics, ni pes, ni cost);
+//  - el que es necessita quan es vol mirar (saldo, diari, pauta, inventari,
+//    pes, historial) viu dins Registre, Calendari i Més.
+// Per això aquí NO es pinta cap `summaryBlocks`: la informació deriva de
+// cadascuna de les vistes.
 
-import { h, btn, iconBtn, icon, emptyState } from '../dom.js';
+import { h, btn, icon, iconBtn, emptyState } from '../dom.js';
 import { t, tStatus } from '../../i18n/index.js';
 import { findPatient, promptOnce, selectedTreatmentOf, setSelectedTreatment, update } from '../state.js';
-import { navigate, patientPath, patientsPath, TABS } from '../router.js';
-import { summaryBlocks } from '../components/summary.js';
+import { navigate, patientPath, patientsPath, TABS, morePath, DEFAULT_SECTION } from '../router.js';
 import { activeTreatment, visibleTreatments } from '../../core/calc.js';
 import { fmtShort } from '../../core/dates.js';
 import { getDrug } from '../../core/drugs.js';
@@ -13,27 +20,21 @@ import { syncChip } from '../components/account.js';
 import { patientFormDialog } from './patients.js';
 import { renderCalendar } from './calendar.js';
 import { renderDirect } from './direct.js';
+import { renderNow } from './now.js';
+import { renderMore } from './more.js';
 import { renderTreatments, treatmentFormDialog } from './treatment.js';
-import { renderPens } from './pens.js';
-import { renderHealth } from './health.js';
-import { renderHistory } from './history.js';
 
 const TAB_LABELS = {
+  now: ['nav.now', 'clock'],
+  direct: ['nav.direct', 'syringe'],
   calendar: ['nav.calendar', 'calendar'],
-  direct: ['nav.direct', 'clock'],
-  treatment: ['nav.treatment', 'pill'],
-  pens: ['nav.pens', 'syringe'],
-  health: ['nav.health', 'scale'],
-  history: ['nav.history', 'list'],
+  more: ['nav.more', 'dots'],
 };
 
 const TAB_RENDER = {
-  calendar: renderCalendar,
+  now: renderNow,
   direct: renderDirect,
-  treatment: renderTreatments,
-  pens: renderPens,
-  health: renderHealth,
-  history: renderHistory,
+  calendar: renderCalendar,
 };
 
 /**
@@ -81,8 +82,7 @@ export function renderPatient(params) {
   const patient = findPatient(params.id);
   if (!patient) return notFound();
 
-  const tab = TABS.includes(params.tab) ? params.tab : 'calendar';
-  const { node, summary } = summaryBlocks(patient, { variant: 'full' });
+  const tab = TABS.includes(params.tab) ? params.tab : 'now';
 
   const tabBar = h('nav', { class: 'tabs', role: 'tablist' },
     TABS.map((key) => {
@@ -92,11 +92,14 @@ export function renderPatient(params) {
         role: 'tab',
         class: `tab ${tab === key ? 'is-active' : ''}`,
         'aria-selected': tab === key ? 'true' : 'false',
-        onClick: () => navigate(patientPath(patient.id, key)),
+        onClick: () => navigate(key === 'more' ? morePath(patient.id, DEFAULT_SECTION) : patientPath(patient.id, key)),
       }, icon(ic), h('span', { class: 'tab__label' }, t(label)));
     }));
 
   const content = h('div', { class: 'tabpanel', role: 'tabpanel' });
+  content.appendChild(tab === 'more'
+    ? renderMore(patient, params.section)
+    : (TAB_RENDER[tab] || renderNow)(patient));
 
   const header = h(
     'header',
@@ -110,30 +113,17 @@ export function renderPatient(params) {
       iconBtn('download', t('export.title'), () => openBackupDialog({ patient }), { variant: 'secondary' }))
   );
 
-  const cta = summary.treatment
-    ? btn(t('patient.registerDose'), {
-        variant: 'accent', icon: 'syringe', block: true, cls: 'cta-dose',
-        onClick: () => navigate(patientPath(patient.id, 'calendar')),
-      })
-    : btn(t('treatment.new'), {
-        variant: 'accent', icon: 'plus', block: true, cls: 'cta-dose',
-        onClick: () => navigate(patientPath(patient.id, 'treatment')),
-      });
+  const selector = treatmentSelect(patient);
 
   const view = h(
     'div',
     { class: 'view view--patient' },
     header,
-    node,
-    cta,
-    h('hr', { class: 'rule' }),
-    treatmentSelect(patient) || null,
+    selector ? h('hr', { class: 'rule' }) : null,
+    selector,
     tabBar,
     content
   );
-
-  const renderer = TAB_RENDER[tab] || renderCalendar;
-  content.appendChild(renderer(patient));
 
   // Sense tractament actiu: la primera vegada es demana de seguida quin
   // fàrmac, quina dosi i quina ploma (només un cop; després, botó normal).

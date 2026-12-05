@@ -78,10 +78,13 @@ npm run test:api       # tests de l'API (Python): auth, merge, rols, tokens, cat
                        #   duplicats, saldos, auditoria, purga, enllaç amb discrepància,
                        #   pla sense ploma (29)
 npm test               # tests unitaris: model, càlcul, pla, plomes, sync, catàleg,
-                       #   migració v3, estats, fases, inventari, pla sense ploma (114)
+                       #   migració v3, estats, fases, inventari, pla sense ploma,
+                       #   dates i el «seam» glp1.today (116)
 npm run e2e            # proves de navegador: arrenca la PILA AÏLLADA (:8098)
+                       #   now.mjs     fitxa en dues capes: pantalla «Ara» mínima,
+                       #               4 pestanyes, «Més» i rutes antigues
                        #   smoke.mjs   flux complet per la UI
-                       #   direct.mjs  pestanya «Directe» (flux alternatiu de registre)
+                       #   direct.mjs  pestanya «Registre» (flux alternatiu)
                        #   pens.mjs    plomes: capacitat en clics, esborrar/restaurar,
                        #               presets de dosi i dosi partida en injeccions
                        #   planner.mjs calendari de planificació per plomes
@@ -117,7 +120,7 @@ la data real (prova: `test/dates.test.mjs`).
 `npm run e2e` passa per un **runner** (`e2e/runner.mjs`): arrenca la pila E2E,
 fa un *snapshot* del servidor (`/tmp/opencode/glp1-e2e-server-snapshot.json`:
 pacients **i catàleg de fàrmacs**, que les proves d'administració poden editar),
-executa les 6 suites — que buiden la base per aïllar-se — i **restaura les dades
+executa les 10 suites — que buiden la base per aïllar-se — i **restaura les dades
 al final**, amb reintents. El *snapshot* i la restauració són un segon cinturó
 de seguretat per si algú hi apunta amb `BASE_URL`.
 
@@ -178,14 +181,18 @@ js/
     migrations.js               cadena de migracions d'esquema (schemaVersion)
   ui/                           INTERFÍCIE
     dom.js modal.js state.js router.js
-    components/                 summary, daySheet, adminForm, backup, presets
-    views/                      patients, patient, calendar, treatment, pens, health, history
+    components/                 summary, registerFlow, daySheet, adminForm,
+                                backup, presets
+    views/                      patients, patient (capçalera + pestanyes),
+                                now (entrada), direct (Registre), more (Més),
+                                calendar, treatment, pens, health, history
 docker-compose.yml              pila de producció (glp1 + glp1-api)
 docker-compose.e2e.yml          pila E2E aïllada (:8098, volum propi)
 test/                           tests unitaris + acceptació (node --test)
 e2e/                            proves de navegador (playwright-core)
                                 runner.mjs (snapshot + suites + restauració),
-                                smoke, pens, planner, backup, sync, helpers
+                                now, smoke, direct, pens, planner, paint,
+                                planestats, inventory, backup, sync, helpers
 ```
 
 ### Per què sense build
@@ -201,7 +208,8 @@ projecte amb arquitectura, no del bundler.
 
 La llista **només identifica el pacient**: codi, nom, any de naixement (si n'hi
 ha) i l'estat *Arxivat*. Cap dada derivada (fàrmac, dosi, ploma, saldo,
-alertes) — tot això apareix **en entrar a la fitxa**.
+alertes) — **i tampoc no apareixen en entrar a la fitxa**: allà només hi ha la
+propera dosi i el botó (vegeu *Fitxa en dues capes*).
 
 Accions per pacient: `Entra a la fitxa` · `Edita` · `Arxiva`/`Desarxiva` ·
 **`Esborra`** · `Exporta`.
@@ -474,9 +482,9 @@ A la pestanya **Tractament**, cada fitxa té **`Esborra el registre de dosis`**
 
 ### Selector global de tractament
 
-Quan un pacient té més d'un tractament, la fitxa mostra un **selector** just a
-sota del resum. Canvia de tractament **a totes les pestanyes** (calendari,
-plomes, pes, historial) i per defecte es veu l'actiu. És una decisió de *vista*:
+Quan un pacient té més d'un tractament, la fitxa mostra un **selector** just
+sota la barra de pestanyes (a totes les seves pestanyes). Canvia de tractament
+**a tota la fitxa** (Ara, Registre, Calendari, Més) i per defecte es veu l'actiu. És una decisió de *vista*:
 l'historial de l'anterior no es toca mai i la lògica de negoci (alertes,
 propostes, registre) continua usant el tractament **actiu**.
 
@@ -595,6 +603,54 @@ S'elimina el tractament i **totes les seves dades** (plomes, administracions,
 pla, pauta i registres de salut). Si el pacient es queda sense tractaments,
 les pestanyes mostren l'estat buit amb `Nou tractament`. L'alternativa no
 destructiva és `Finalitza`, que conserva tot l'historial.
+
+---
+
+## Fitxa en dues capes: Ara · Registre · Calendari · Més
+
+En entrar a un pacient **no es carrega cap panell dades**: ni nom del fàrmac, ni
+ploma, ni clics, ni barres, ni setmanes, ni pes, ni cost, ni diari. La pantalla
+**«Ara»** (`js/ui/views/now.js`, ruta per defecte `#/p/<id>`) només respon una
+pregunta: *toca registrar la dosi?*
+
+```
+            PROPERA DOSI
+               Avui
+       27 de novembre de 2026
+
+       [  Registra la dosi  ]
+
+          30 clics · ploma #1
+```
+
+- **Estats**: `Avui` · `En N dies` · `Fa N dies` (vermell) · `Ja registrada
+  avui` (aleshores, a sota, la propera data).
+- Sota el botó, **una sola línia** amb el que es registrarà (dosi · ploma).
+- Només es mostra un avís si **bloqueja** el registre (ploma esgotada,
+  caducada o sense ploma). La resta d'avisos viuen a **Més**.
+- El registre és el de sempre (`js/ui/components/registerFlow.js` →
+  `createQuickAdmin`): confirma **dosi · data · ploma** i ofereix `Desfés`.
+
+**Barra de 4 pestanyes** (`js/ui/router.js`):
+
+| Pestanya | Ruta | Què hi ha |
+|---|---|---|
+| **Ara** | `#/p/<id>` | la pantalla d'entrada |
+| **Registre** | `#/p/<id>/direct` | xips de ploma, saldo en clics i dosis, diari de dosis plegat |
+| **Calendari** | `#/p/<id>/calendar` | planificació i registre ràpid per data |
+| **Més** | `#/p/<id>/more/<secció>` | **Tractament** · **Plomes** · **Pes / EA** · **Historial** |
+
+Dins **Més** viu tota la informació tècnica que abans era a la capçalera: la
+fila d'indicadors (setmana, pes, inventari, costos), les **alertes completes**,
+la pauta i els costos, l'inventari i la previsió de dosis, el pes i
+l'historial complet.
+
+**Compatibilitat**: les rutes antigues `#/p/<id>/treatment|pens|health|history`
+es llegeixen com a *Més → secció*, així cap enllaç ni marcador es trenca
+(`morePath()`).
+
+> `summaryBlocks` (el panell vell de la capçalera) s'ha eliminat: `summaryOf`
+> continua alimentant Historial i els tests unitaris.
 
 ---
 
@@ -803,15 +859,15 @@ dades existents.
 
 ---
 
-## Pestanya «Directe» (flux alternatiu de registre)
+## Pestanya «Registre» (flux alternatiu de registre)
 
-Una **segona porta d'entrada** per registrar dosis sense passar pel calendari
+La **segona porta d'entrada** per registrar dosis sense passar pel calendari
 (`js/ui/views/direct.js`, `#/p/<id>/direct`). Mateix model de dades i mateixes
 garanties: res d'aquí escriu per una altra via — tot passa per
 `createQuickAdmin` (confirma, recalcula saldos, **enllaça la proposta** d'aquella
 data i ofereix **Desfés**) i editar/esborrar fa el mateix que la fitxa del dia.
 
-| | **Calendari** | **Directe** |
+| | **Calendari** | **Registre** |
 |---|---|---|
 | Dosi | es tria a la barra (mode + valor) | **ve sola**: l'última dosi registrada, o la pauta si no n'hi ha cap (mateixa font que el resum). Si la data té una proposta amb una altra dosi, es diu abans de confirmar |
 | Ploma | selector dins de la barra | **fila de xips** a dalt (número, presentació, saldo en clics i dosis, estat) i tria explícita per a cada registre |
@@ -826,9 +882,11 @@ data i ofereix **Desfés**) i editar/esborrar fa el mateix que la fitxa del dia.
   `Dosis restants: 3 dosis (210 clics)`, `Sobrant: 30 clics` i
   `Capacitat total: 240 clics · 4 dosis` (per a les plomes mesurades en dosis,
   en la seva unitat).
-- **Llista de dosis registrades** (últimes 20): data, dosi, ploma i mg, amb
+- **Diari de dosis registrades** (últimes 20) **plegat per defecte**: un botó
+  `Veure les N dosis registrades` el desplega, i aleshores cada fila té
   **Edita** (mateix formulari que des de la fitxa) i **Elimina** (confirmació,
-  tomba —es sincronitza—, desenllaç de la proposta i recàlcul de saldos).
+  tomba —es sincronitza—, desenllaç de la proposta i recàlcul de saldos). El que
+  es mira en obrir la pestanya és el **saldo**, no el diari.
 - Sense tractament o sense ploma, la pestanya condueix a crear-los.
 
 > Correcció que hi va sortir: les claus `admin.create` i `admin.deleteConfirm`
@@ -837,9 +895,10 @@ data i ofereix **Desfés**) i editar/esborrar fa el mateix que la fitxa del dia.
 > {name}?»*. Ara la dosi té clau pròpia (`admin.deleteDoseConfirm`) i el mateix
 > passa amb `treatment.phaseCancelled`.
 
-Prova E2E: `e2e/direct.mjs` (contingut i saldo en clics+dosis, registre amb
-confirmació + Desfés, tria de ploma que canvia el registre, propostes **no**
-llistes aquí, edició de data i esborrat amb recalcul de saldos).
+Proves E2E: `e2e/now.mjs` (entrada mínima, 4 pestanyes, «Més», rutes antigues)
+i `e2e/direct.mjs` (saldo en clics+dosis, diari plegat, registre amb confirmació
++ Desfés, tria de ploma que canvia el registre, propostes **no** llistes aquí,
+edició de data i esborrat amb recalcul de saldos).
 
 ## Inventari de plomes, costos i dashboard
 
@@ -855,8 +914,8 @@ A cada ploma (pestanya *Plomes*) es poden registar tres dades d'inventari:
 
 La fitxa de la ploma ho mostra (`Caduca el… (queden N dies)`, `Oberta el…`,
 `Cost: 129,00 € · 32,25 € per dosi`) i la targeta treu la xip **Caduca aviat**
-(≤30 dies) o **Caducada**. A les alertes de la fitxa apareix
-*«La ploma caduca d'aquí a N dies»*.
+(≤30 dies) o **Caducada**. A les **alertes de «Més»** apareix
+*«La ploma caduca d'aquí a N dies»* (a «Ara» només surten les que bloquegen).
 
 ⚠ **El catàleg NO porta valores de validesa per defecte**: són dades de la fitxa
 tècnica (RCP) i s'han d'entrar des d'**Administració → Fàrmacs**
@@ -869,10 +928,10 @@ La pestanya *Tractament* té la targeta **Costos del tractament**: suma el preu
 de les plomes visibles + les despeses registrades (`Nova despesa`: data, tipus,
 import en €, notes) i mostra el **total**. Tot es desa en **cèntims enters**.
 
-### Dashboard de la fitxa
+### Indicadors tècnics (pestanya «Més»)
 
-A més de la dosi actual, l'última administració i la propera data prevista, la
-fitxa del pacient mostra una segona fila d'indicadors:
+A la pestanya **Més** (i a totes les seccions), sota les alertes, hi ha la fila
+d'indicadors que abans era a la capçalera de la fitxa:
 
 | Indicador | Valor |
 |---|---|

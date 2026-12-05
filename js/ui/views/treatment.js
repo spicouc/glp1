@@ -24,7 +24,7 @@ import {
   visiblePens,
 } from '../../core/calc.js';
 import { persist, update, selectedTreatmentOf } from '../state.js';
-import { patientPath, navigate } from '../router.js';
+import {patientPath, navigate, morePath } from '../router.js';
 import { todayISO, fmtShort, isValidISO, cmpDates, addDays } from '../../core/dates.js';
 import { amountLabel, doseLabel, equivalenceLine } from '../components/summary.js';
 
@@ -643,7 +643,7 @@ function treatmentCard(patient, treatment) {
             },
           })
         : null,
-      btn(t('nav.pens'), { variant: 'ghost', icon: 'syringe', onClick: () => navigate(patientPath(patient.id, 'pens')) }),
+      btn(t('nav.pens'), { variant: 'ghost', icon: 'syringe', onClick: () => navigate(morePath(patient.id, 'pens')) }),
       btn(t('treatment.clearDoseReg'), {
         variant: 'secondary',
         icon: 'minus',

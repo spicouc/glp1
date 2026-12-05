@@ -10,7 +10,7 @@
 
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
-import { login, resetServer, BASE, freezeToday } from './helpers.mjs';
+import { BASE, freezeToday, login, openTab, resetServer } from './helpers.mjs';
 
 const EXE = process.env.CHROME_PATH || '/home/vinegart/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome';
 const SHOTS = process.env.SHOTS_DIR || '/tmp/opencode/glp1-shots';
@@ -79,7 +79,7 @@ try {
   log('✓ tractament creat');
 
   at('proposta automàtica');
-  await page.locator('.tab', { hasText: 'Calendari' }).click();
+  await openTab(page, 'Calendari');
   await page.waitForSelector('.calgrid');
   await page.locator('.segmented--calendar').getByRole('button', { name: 'Pla', exact: true }).click();
   await page.locator('.card', { hasText: 'Planificació per plomes' }).waitFor({ timeout: 10000 });
@@ -242,12 +242,16 @@ try {
 
   // --- resum: la propera dosi i el recompte segueixen l'última dosi real ----
   // (cas Sonia: pauta de 2,5 mg = 30 clics, última dosi registrada 5 mg = 60)
-  const resumTxt = (await page.locator('.summary').innerText().catch(() => '')).replace(/\n/g, ' ');
-  if (!/Properes dosis: 60 clics/.test(resumTxt)) {
-    problems.push('El resum no segueix l\'última dosi real (60 clics): ' + resumTxt.slice(0, 260));
-  } else if (/Properes dosis: 30 clics/.test(resumTxt)) {
-    problems.push('El resum encara diu 30 clics (pauta) en comptes de 60: ' + resumTxt.slice(0, 260));
-  } else if (!/3 dosis completes/.test(resumTxt)) {
+  // (des del redisseny, aquesta informació viu a la pestanya Registre)
+  await openTab(page, 'Registre');
+  await page.waitForSelector('.direct', { timeout: 5000 });
+  const nextDose = (await page.locator('.direct__next-dose').innerText().catch(() => '')).replace(/\n/g, ' ');
+  const resumTxt = (await page.locator('.direct').innerText().catch(() => '')).replace(/\n/g, ' ');
+  if (!/60 clics/.test(nextDose)) {
+    problems.push('El resum no segueix l\'última dosi real (60 clics): ' + nextDose.slice(0, 260));
+  } else if (/30 clics/.test(nextDose)) {
+    problems.push('El resum encara diu 30 clics (pauta) en comptes de 60: ' + nextDose.slice(0, 260));
+  } else if (!/Dosis restants 3 dosis/.test(resumTxt)) {
     problems.push('El recompte de dosis no es fa a partir de 60: ' + resumTxt.slice(0, 260));
   } else {
     log('✓ resum: propera dosi = última dosi real (60 clics) i recompte a partir d\'allà');
@@ -255,7 +259,7 @@ try {
 
   // --- editor de fases ----------------------------------------------------
   at('fases');
-  await page.locator('.tab', { hasText: 'Tractament' }).click();
+  await openTab(page, 'Tractament');
   await page.waitForSelector('.schedules');
   const phaseForm = page.locator('.form--inline');
   await phaseForm.locator('select[name="mode"]').selectOption('standard');
